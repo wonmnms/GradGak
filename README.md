@@ -168,7 +168,7 @@ API 서버는 `backend`에서 `..\.venv\Scripts\python.exe -m uvicorn app.main:a
 
 ### KLAS PDF 파서
 
-`POST /transcripts/parse`는 KLAS 이수내역 PDF를 과목 목록으로 변환한다.
+`POST /transcripts/parse`는 KLAS 이수내역 PDF 또는 성적조회 페이지 mhtml(Chrome·Edge 저장)을 과목 목록으로 변환한다.
 요청·응답은 [API 명세](docs/api-spec.md#post-transcriptsparse), 지원하는 PDF 구조·제한사항과 로컬 검증 절차는 [파서 테스트 안내](backend/tests/README.md)를 참고한다.
 
 ### 과목 매칭 서비스 (#16)

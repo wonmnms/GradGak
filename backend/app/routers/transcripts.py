@@ -18,7 +18,9 @@ MAX_REQUEST_BYTES = MAX_FILE_BYTES + MAX_MULTIPART_OVERHEAD_BYTES
 router = APIRouter(prefix="/transcripts", tags=["transcripts"])
 
 
-def _invalid_upload(message: str = "file 필드에 PDF 파일 1개를 첨부해 주세요.") -> HTTPException:
+def _invalid_upload(
+    message: str = "file 필드에 PDF 또는 mhtml 파일 1개를 첨부해 주세요.",
+) -> HTTPException:
     # Match FastAPI's validation-error envelope without echoing submitted values.
     return HTTPException(
         status_code=422,
@@ -31,7 +33,7 @@ def _too_large() -> HTTPException:
         status_code=413,
         detail={
             "code": "FILE_TOO_LARGE",
-            "message": "PDF는 10 MiB 이하, multipart 부가 데이터는 64 KiB 이하만 허용합니다.",
+            "message": "파일은 10 MiB 이하, multipart 부가 데이터는 64 KiB 이하만 허용합니다.",
         },
     )
 
@@ -122,7 +124,7 @@ async def _read_pdf(request: Request) -> bytes:
         parser.finalize()
         # python-multipart finalize() alone does not reject truncated input.
         if not upload.finished or not upload.file_finished:
-            raise _invalid_upload("multipart 요청이 불완전합니다. PDF를 다시 첨부해 주세요.")
+            raise _invalid_upload("multipart 요청이 불완전합니다. 파일을 다시 첨부해 주세요.")
         return upload.buffer.getvalue()
     except (MultipartParseError, ValueError) as exc:
         raise _invalid_upload("multipart 요청 형식을 확인해 주세요.") from exc
@@ -136,7 +138,7 @@ async def _read_pdf(request: Request) -> bytes:
     responses={
         400: {"model": ParseErrorResponse, "description": "PDF 또는 이수내역을 읽을 수 없음"},
         413: {"model": ParseErrorResponse, "description": "파일 10 MiB 또는 요청 크기 초과"},
-        422: {"description": "file 필드에 PDF 파일 1개 필요"},
+        422: {"description": "file 필드에 PDF 또는 mhtml 파일 1개 필요"},
     },
     openapi_extra={
         "requestBody": {
