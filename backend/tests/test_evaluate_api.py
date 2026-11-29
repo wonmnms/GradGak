@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app.db import SessionLocal, engine, get_db
 from app.main import app
@@ -249,6 +250,44 @@ def test_general_returns_general_result_only(client):
     assert [row["program"] for row in response.json()["program_results"]] == ["general"]
 
 
+@pytest.mark.parametrize(
+    ("program", "expected_queries", "unmatched_reason"),
+    [
+        ("engineering", 2, "(일반프로그램 기준) " + evaluation.UNMATCHED_REASON),
+        ("general", 1, evaluation.UNMATCHED_REASON),
+    ],
+)
+def test_evaluate_reads_each_requirement_scope_once(
+    client, program, expected_queries, unmatched_reason
+):
+    session = app.dependency_overrides[get_db]()
+    # 연도나 세부전공 조건이 빠지면 같은 프로그램에서 두 범위 이상이 조회된다.
+    session.add_all(
+        GraduationRequirement(
+            admission_year=year, program=program, sub_major=major, total_credits=9
+        )
+        for year, major in ((YEAR + 1, "ai"), (YEAR, "software"))
+    )
+    session.flush()
+    connection = session.connection()
+    requirement_queries = []
+
+    def record_requirement_query(conn, cursor, statement, parameters, context, executemany):
+        if GraduationRequirement.__tablename__ in statement:
+            requirement_queries.append(statement)
+
+    event.listen(connection, "before_cursor_execute", record_requirement_query)
+    try:
+        response = client.post("/evaluate", json=_request(program, [_course("가상공학전용")]))
+    finally:
+        event.remove(connection, "before_cursor_execute", record_requirement_query)
+
+    assert response.status_code == 200
+    assert len(requirement_queries) == expected_queries
+    [unmatched] = response.json()["unmatched_courses"]
+    assert unmatched["reason"] == unmatched_reason
+
+
 def test_ai_sub_major_required_met(client):
     courses = [_course(AI_COURSES[0]), _course(AI_COURSES[1])]
     body = client.post("/evaluate", json=_request("general", courses)).json()
@@ -402,6 +441,21 @@ def test_unsupported_admission_year(client):
 
 def test_supported_year_without_scope_is_unsupported_scope(client):
     response = client.post("/evaluate", json=_request(sub_major="software"))
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "UNSUPPORTED_SCOPE"
+
+
+def test_engineering_without_matching_general_scope_is_unsupported(client):
+    session = app.dependency_overrides[get_db]()
+    general = (
+        session.query(GraduationRequirement)
+        .filter_by(admission_year=YEAR, program="general", sub_major="ai")
+        .one()
+    )
+    general.sub_major = "software"
+    session.flush()
+
+    response = client.post("/evaluate", json=_request("engineering", sub_major="ai"))
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "UNSUPPORTED_SCOPE"
 

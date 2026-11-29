@@ -9,7 +9,7 @@ from app.db import get_db
 from app.schemas.evaluation import EvaluateErrorResponse, EvaluateRequest, EvaluationResult
 from app.services.course_matching import CatalogValidationError, match_courses
 from app.services.evaluation import evaluate
-from app.services.evaluation_input import build_scope_inputs, evaluation_scopes
+from app.services.evaluation_input import build_scope_inputs
 from app.services.rule_errors import InvalidRuleDataError
 from app.services.rule_repository import RuleScopeNotFound, get_rule_bundle, has_admission_year
 from app.services.sql_course_catalog import SqlCourseCatalogRepository
@@ -58,13 +58,13 @@ def evaluate_graduation(
             session, request.admission_year, request.program, request.sub_major
         )
         scope_results = {
-            program: match_courses(
+            scope["program"]: match_courses(
                 request.courses,
-                SqlCourseCatalogRepository(
-                    session, program=program, sub_major=request.sub_major
-                ).load_snapshot(request.admission_year),
+                SqlCourseCatalogRepository.load_for_requirement(
+                    session, requirement_id=scope["requirement_id"]
+                ),
             )
-            for program in evaluation_scopes(request.program)
+            for scope in rule_bundle["program_results"]
         }
         completed, duplicates = build_scope_inputs(request.courses, scope_results)
         result = evaluate(rule_bundle, completed, request.thesis_passed, request.topcit_taken)
