@@ -445,6 +445,21 @@ def test_supported_year_without_scope_is_unsupported_scope(client):
     assert response.json()["detail"]["code"] == "UNSUPPORTED_SCOPE"
 
 
+def test_engineering_without_matching_general_scope_is_unsupported(client):
+    session = app.dependency_overrides[get_db]()
+    general = (
+        session.query(GraduationRequirement)
+        .filter_by(admission_year=YEAR, program="general", sub_major="ai")
+        .one()
+    )
+    general.sub_major = "software"
+    session.flush()
+
+    response = client.post("/evaluate", json=_request("engineering", sub_major="ai"))
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "UNSUPPORTED_SCOPE"
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
