@@ -180,6 +180,29 @@
   white-space: nowrap;
   font-size: 11px;
 }
+.creditTable td.remainingCell {
+  white-space: normal;
+  text-align: left;
+  font-size: 12px;
+}
+.remainingCourses summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+}
+.remainingCourses ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.remainingCourses li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+.remainingCourses .hint {
+  margin: 8px 0 0;
+}
 .remaining {
   font-weight: 600;
 }

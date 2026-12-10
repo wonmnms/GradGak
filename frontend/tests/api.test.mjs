@@ -206,6 +206,7 @@ test('mock은 보류 영역을 null 숫자와 reason으로 표시한다', () => 
   assert.equal(category.status, 'pending');
   assert.equal(category.required, null);
   assert.ok(category.reason);
+  assert.deepEqual(category.remaining_courses, []);
 });
 test('mock 최종 판정은 unmet > pending > met 순서로 합친다', () => {
   assert.equal(buildMockEvaluation(evaluateRequest()).graduation_status, 'unmet');

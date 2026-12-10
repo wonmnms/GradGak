@@ -1,5 +1,7 @@
 import type {
   CommonRequirement,
+  CreditCategory,
+  RemainingCourse,
   CountRequirement,
   CreditRequirement,
   EvaluationResult,
@@ -41,6 +43,18 @@ export function isMissingListUnsettled(program: ProgramResult, result: Evaluatio
     program.categories.some((category) => category.status === 'pending') ||
     result.pending_data.length > 0
   );
+}
+export function remainingCoursesLabel(courses: RemainingCourse[]): string {
+  return '들을 수 있는 과목 ' + courses.length + '개';
+}
+/** 이 영역에서 따로 인정하는 학점 표시. 값이 없으면 null이라 화면에서 생략합니다. */
+export function countedCreditsLabel(
+  category: Pick<CreditCategory, 'label'>,
+  course: RemainingCourse,
+): string | null {
+  return course.counted_credits === null
+    ? null
+    : category.label + ' ' + formatCredit(course.counted_credits) + '학점';
 }
 export function remainingLabel(total: CreditRequirement): string {
   if (total.remaining === null) return '부족 학점 판정 보류';

@@ -33,6 +33,7 @@ function makePendingProgram(program: Program, totalEarned: number): ProgramResul
         remaining: null,
         status: 'pending',
         reason: PENDING_REASON,
+        remaining_courses: [],
       },
       {
         id: 'other_credits',
@@ -42,6 +43,7 @@ function makePendingProgram(program: Program, totalEarned: number): ProgramResul
         remaining: null,
         status: 'pending',
         reason: PENDING_REASON,
+        remaining_courses: [],
       },
     ],
     course_groups: [],
@@ -60,6 +62,12 @@ export function combineStatus(statuses: ResultStatus[]): ResultStatus {
   if (statuses.includes('pending')) return 'pending';
   return 'met';
 }
+
+// 화면 개발용 가상 과목입니다. counted_credits는 영역에서 따로 인정하는 학점 예시입니다.
+const MOCK_REMAINING_COURSES = [
+  { name: '가상설계과목A', course_numbers: ['0001'], credits: 3, counted_credits: 3 },
+  { name: '가상설계과목B', course_numbers: ['0002'], credits: 3, counted_credits: null },
+];
 
 // 숫자·과목은 화면 개발용 가상 데이터입니다. 실제 규칙 계산은 서버가 담당합니다.
 function makeProgram(program: Program, scenario: MockScenario): ProgramResult {
@@ -89,6 +97,7 @@ function makeProgram(program: Program, scenario: MockScenario): ProgramResult {
         earned: majorEarned,
         remaining: 18 - majorEarned,
         status: allCreditsMet ? 'met' : 'unmet',
+        remaining_courses: allCreditsMet ? [] : MOCK_REMAINING_COURSES,
       },
       {
         id: 'other_credits',
@@ -97,6 +106,7 @@ function makeProgram(program: Program, scenario: MockScenario): ProgramResult {
         earned: otherEarned,
         remaining: 112 - otherEarned,
         status: otherEarned === 112 ? 'met' : 'unmet',
+        remaining_courses: [],
       },
     ],
     // 산학협력캡스톤설계1·2 택1은 공학 course_groups에만 옵니다. 일반의 캡스톤설계 심사는

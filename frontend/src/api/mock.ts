@@ -115,6 +115,7 @@ function makeProgram(program: Program, earned: number): ProgramResult {
         remaining: null,
         status: 'pending',
         reason: '영역 인정 과목 목록이 아직 없어 판정을 보류했습니다. (가상)',
+        remaining_courses: [],
       },
     ],
     course_groups: [],

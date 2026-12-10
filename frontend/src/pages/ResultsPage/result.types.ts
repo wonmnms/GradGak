@@ -6,6 +6,7 @@ export type {
   Status as ResultStatus,
   CreditResult as CreditRequirement,
   CategoryResult as CreditCategory,
+  RemainingCourse,
   NonCreditResult as StatusRequirement,
   GroupCourseResult as RequirementCourse,
   CourseGroupResult as CountRequirement,

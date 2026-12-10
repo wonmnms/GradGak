@@ -84,11 +84,22 @@ export interface CreditResult {
   status: Status;
 }
 
+/** 미충족 영역에서 아직 이수 인정되지 않은 과목 후보. 개설 학기·선수과목은 확인하지 않는다. */
+export interface RemainingCourse {
+  name: string;
+  course_numbers: string[];
+  credits: number | null;
+  /** 이 영역에서 따로 인정하는 학점(예: 설계 학점). 없으면 null */
+  counted_credits: number | null;
+}
+
 export interface CategoryResult extends CreditResult {
   id: string;
   label: string;
   /** pending일 때 보류 사유 */
   reason?: string | null;
+  /** 인정 과목 목록 방식이면서 unmet인 영역에서만 채워지고, 나머지는 빈 배열 */
+  remaining_courses: RemainingCourse[];
 }
 
 export interface MissingCourse {
