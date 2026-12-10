@@ -12,7 +12,9 @@ import app.db
 from alembic import command
 from app.models import Base
 from app.seed_official_ai_group import seed_verified_ai_group
+from app.seed_official_category_courses import seed_verified_category_courses
 from app.seed_official_common import seed_verified_common_rules
+from app.seed_official_course_numbers import seed_verified_course_numbers
 from app.seed_official_credits import seed_verified_credit_rules
 from app.seed_official_engineering import seed_verified_engineering_rules
 from app.services.rule_repository import get_rule_bundle
@@ -43,6 +45,8 @@ def main():
             seed_verified_ai_group,
             seed_verified_common_rules,
             seed_verified_engineering_rules,
+            seed_verified_course_numbers,
+            seed_verified_category_courses,
         )
         with Session(isolated_engine) as session, session.begin():
             for seed in seeders:
@@ -61,9 +65,9 @@ def main():
             for program in ("engineering", "general"):
                 for sub_major in ("software", "ai"):
                     bundle = get_rule_bundle(session, 2024, program, sub_major)
-                    # 공학 영역(수리와자연·공학주제·설계)은 인정 과목 목록이 없어 보류다.
-                    assert bundle["data_complete"] is (program == "general")
-                    assert bundle["data_complete"] is not bool(bundle["pending_data"])
+                    # 전체 시드 후에는 판정 보류 영역이 없다.
+                    assert bundle["data_complete"] is True
+                    assert bundle["pending_data"] == []
             print("Fresh migrations, repeatable seeds and all 4 rule lookups passed.")
             print(after)
     finally:
