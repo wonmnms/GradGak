@@ -81,3 +81,8 @@ python -m pytest -q tests/test_private_klas_samples.py
 새 샘플은 표 구획과 열, 성적·재수강 표기와 페이지 나눔을 대조한 뒤 지원 범위를 보완한다.
 색상만으로 가려진 개인정보는 숨은 텍스트에 남을 수 있으므로 비식별본의 텍스트와 메타데이터까지 확인한다.
 `private_samples/` 외의 경로에 파일을 두면 ignore 규칙이 적용되지 않을 수 있다. 커밋 전에 `git status`와 `git diff --cached`를 확인한다.
+
+## mhtml 파서 테스트
+
+`tests/test_transcript_mhtml.py`는 열 구조만 같은 가상 mhtml(가상 학번·이름·과목)을 코드로 만들어 검증한다.
+실제 성적조회 mhtml은 저장소에 넣지 않는다. 로컬에서만 `KLAS_MHTML`에 경로를 지정하면 `tests/test_private_klas_mhtml.py`가 실행되고, 없으면 건너뛴다. 실패 메시지에는 구조 정보만 나오며 과목·성적·학번은 출력하지 않는다.

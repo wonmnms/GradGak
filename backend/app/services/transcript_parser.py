@@ -349,7 +349,14 @@ def _extract_tables(page) -> list[list[list[str | None]]]:
 def parse_transcript(pdf_bytes: bytes) -> TranscriptParseResponse:
     """Extract course rows without saving uploads or applying graduation rules."""
     if not pdf_bytes.startswith(b"%PDF-"):
-        raise TranscriptParseError("NOT_PDF", "PDF 파일을 업로드해 주세요.")
+        # Imported lazily: the MHTML reader reuses this module's row helpers.
+        from app.services.transcript_mhtml import is_mhtml, parse_mhtml
+
+        if is_mhtml(pdf_bytes):
+            return parse_mhtml(pdf_bytes)
+        raise TranscriptParseError(
+            "NOT_PDF", "PDF 또는 mhtml(웹페이지, 단일 파일) 파일을 업로드해 주세요."
+        )
     text_parts, pages = [], []
     try:
         with BytesIO(pdf_bytes) as stream, pdfplumber.open(stream) as pdf:
