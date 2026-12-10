@@ -1,4 +1,6 @@
+import type { Course } from '../../types/api';
 import type {
+  CourseNotice,
   CommonRequirement,
   CreditCategory,
   RemainingCourse,
@@ -65,9 +67,36 @@ const summaryLabels: Record<ResultStatus, string> = {
   unmet: '졸업요건 미충족',
   pending: '졸업요건 판정 보류',
 };
+/** 백엔드 AMBIGUOUS_REASON의 일부. 후보가 여러 개라 확정하지 못한 안내를 알아보는 데 씁니다. */
+const AMBIGUOUS_MARK = '후보가 여러 개';
+const LIBERAL_CATEGORIES = ['교필', '교선'];
+
+/** 과목 데이터와 매칭되지 않은 과목을 교양(liberal)과 그 외(other)로 나눕니다. */
+export function splitUnmatched(
+  result: Pick<EvaluationResult, 'unmatched_courses'>,
+  courses: readonly Pick<Course, 'category'>[],
+): { liberal: CourseNotice[]; other: CourseNotice[] } {
+  const liberal: CourseNotice[] = [];
+  const other: CourseNotice[] = [];
+  for (const notice of result.unmatched_courses) {
+    const category = courses[notice.index]?.category.trim() ?? '';
+    const isLiberal =
+      LIBERAL_CATEGORIES.includes(category) && !notice.reason.includes(AMBIGUOUS_MARK);
+    (isLiberal ? liberal : other).push(notice);
+  }
+  return { liberal, other };
+}
+/** 단일 과목 필수 이수 그룹(과목 1개, 필요 1과목)인지. 개수·목록 대신 한 줄로 보여 줍니다. */
+export function isSingleCourseGroup(item: CountRequirement): boolean {
+  return item.courses.length === 1 && item.required_count === 1;
+}
 // 판정은 응답값을 그대로 사용합니다. review는 API status가 아니라 표시 전용 상태입니다.
-export function getResultSummary(result: EvaluationResult) {
-  if (result.unmatched_courses.length > 0) {
+// 교양 영역은 이수구분으로 합산하므로 교양 과목이 과목 데이터에 없어도 판정에 반영된다.
+export function getResultSummary(
+  result: EvaluationResult,
+  courses: readonly Pick<Course, 'category'>[] = [],
+) {
+  if (splitUnmatched(result, courses).other.length > 0) {
     return { status: 'review' as const, label: '확인 필요', needsReview: true };
   }
   return {

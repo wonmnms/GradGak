@@ -24,11 +24,11 @@ export default function ResultsPage() {
           <p className={styles.description}>
             {transcript
               ? '검수 화면에서 입력을 확인한 뒤 졸업요건 판정을 실행해 주세요. 입력을 수정하면 이전 결과는 지워집니다.'
-              : '이수내역 PDF를 먼저 업로드해 주세요. 결과는 브라우저 메모리에만 보관되며 새로고침하면 초기화됩니다.'}
+              : '성적 파일을 먼저 업로드해 주세요. 결과는 브라우저 메모리에만 보관되며 새로고침하면 초기화됩니다.'}
           </p>
         </div>
         <Button onClick={() => navigate(transcript ? '/review' : '/upload')}>
-          {transcript ? '검수 화면으로 가기' : 'PDF 업로드하러 가기'}
+          {transcript ? '검수 화면으로 가기' : '파일 업로드하러 가기'}
         </Button>
       </div>
     );
@@ -82,7 +82,11 @@ export default function ResultsPage() {
           </div>
         </>
       )}
-      <ResultsView result={simulation && !showCurrent ? simulation : result} onEdit={editCourses} />
+      <ResultsView
+        result={simulation && !showCurrent ? simulation : result}
+        courses={transcript?.courses ?? []}
+        onEdit={editCourses}
+      />
       <div className={styles.actions}>
         <div>
           <h2>이수내역이 다르게 보이나요?</h2>
