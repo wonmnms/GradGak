@@ -106,6 +106,26 @@
   display: block;
   font-size: var(--font-size-caption);
 }
+/* 8학기 전 학생의 진행도 제목: 미충족 빨강 대신 중립 색 */
+.hero-progress {
+  border-top-color: var(--color-primary);
+}
+.heroTitleNeutral {
+  color: var(--color-text);
+}
+.heroCaption {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  margin: 0 0 var(--space-2);
+}
+.progressFacts {
+  margin-top: var(--space-3);
+}
+.progressCaption {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  margin: var(--space-3) 0 0;
+}
 
 /* 상태 색. 항상 기호·글자와 함께 쓴다 */
 .met {
