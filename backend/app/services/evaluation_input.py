@@ -16,11 +16,6 @@ from app.services.sql_course_catalog import from_catalog_id
 Program = Literal["engineering", "general"]
 
 
-def evaluation_scopes(program: Program) -> tuple[Program, ...]:
-    """판정에 필요한 프로그램 범위. 공학은 공학·일반 요건을 모두 본다(api-spec 판정 범위)."""
-    return ("engineering", "general") if program == "engineering" else ("general",)
-
-
 def _to_evaluation_course(course: Course, match: CourseMatch) -> EvaluationCourse:
     matched = match.matched_course
     return EvaluationCourse(

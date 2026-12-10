@@ -2,6 +2,7 @@
 
 from sqlalchemy import exists, select
 from sqlalchemy.exc import MultipleResultsFound
+from sqlalchemy.orm import Session
 
 from app.models import (
     Course,
@@ -25,6 +26,22 @@ def has_admission_year(session, admission_year) -> bool:
     )
 
 
+def get_graduation_requirement(
+    session: Session, admission_year: int, program: str, sub_major: str
+) -> GraduationRequirement:
+    try:
+        requirement = session.execute(
+            select(GraduationRequirement).filter_by(
+                admission_year=admission_year, program=program, sub_major=sub_major
+            )
+        ).scalar_one_or_none()
+    except MultipleResultsFound as exc:
+        raise InvalidRuleDataError("Duplicate requirement scope") from exc
+    if requirement is None:
+        raise RuleScopeNotFound(f"No rule scope: {admission_year}/{program}/{sub_major}")
+    return requirement
+
+
 def get_rule_bundle(session, admission_year, program, sub_major):
     if program not in ("engineering", "general"):
         raise ValueError("Unsupported program")
@@ -35,20 +52,9 @@ def get_rule_bundle(session, admission_year, program, sub_major):
     common = []
     common_group = None
     for selected_program in programs:
-        try:
-            requirement = session.execute(
-                select(GraduationRequirement).filter_by(
-                    admission_year=admission_year,
-                    program=selected_program,
-                    sub_major=sub_major,
-                )
-            ).scalar_one_or_none()
-        except MultipleResultsFound as exc:
-            raise InvalidRuleDataError("Duplicate requirement scope") from exc
-        if requirement is None:
-            raise RuleScopeNotFound(
-                f"No rule scope: {admission_year}/{selected_program}/{sub_major}"
-            )
+        requirement = get_graduation_requirement(
+            session, admission_year, selected_program, sub_major
+        )
         categories = session.scalars(
             select(RequirementCategory)
             .where(RequirementCategory.requirement_id == requirement.requirement_id)
@@ -150,6 +156,5 @@ def get_rule_bundle(session, admission_year, program, sub_major):
             "program_credit_mappings_and_category_course_lists",
             "general_education_subconditions_and_exemptions",
             "verified_course_codes_and_equivalences",
-            "general_program_capstone_applicability",
         ],
     }

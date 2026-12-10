@@ -36,6 +36,7 @@ docker compose run --rm --no-deps -v "${PWD}/backend:/app" backend alembic upgra
 - course_group_requirements: 지정 과목 중 최소 이수 개수
 - course_group_requirement_courses: 과목 그룹과 교과목 연결
 - course_aliases: 과목명 별칭
+- course_numbers: 과목별 인정 과목번호(4자리)와 검증 기록
 - course_equivalences: 졸업요건 범위별 방향성 있는 대체 인정
 - source_documents: 자료 출처 및 조회일
 - requirement_sources: 졸업요건별 자료 근거와 검증 기록
@@ -113,6 +114,7 @@ docker compose exec backend python -m app.show_rules --program engineering --sub
 도메인 모델 11개, Alembic 마이그레이션, 가상·공식 초기 데이터 입력,
 프로그램별 규칙 조회 및 무결성 테스트를 구현했다.
 공식 초기 데이터는 원본 대조가 끝난 학점표·인공지능 과목 그룹·공통 비학점 요건,
-공학 필수 이수와 캡스톤 택1 및 수학·기초과학 하위 최소 학점이다.
+공학 필수 이수와 캡스톤 택1 및 수학·기초과학 하위 최소 학점, 일반프로그램 캡스톤설계 심사의
+근거 기록(이수내규)이다. 시드별 저장 개수는 [데이터 검증 기록](data-verification.md)을 따른다.
 전체 과목 인정표, 미확인 과목별 학점·학수번호 및 교양 세부 조건 등은 아직 보완해야 한다.
 실제 졸업 판정 계산 및 API 연결은 백엔드 담당 영역이며 이번 DB 조회 모듈에 포함하지 않는다.
