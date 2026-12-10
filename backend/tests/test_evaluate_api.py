@@ -499,8 +499,8 @@ def test_unverified_notes_are_warnings_and_met_is_still_reachable(client):
     assert body["graduation_status"] == "met"
     assert body["warnings"] == [
         evaluation.ALLOWED_CREDITS_WARNING,
-        "확인되지 않은 조건: 가상 공통 미확인 조건",
-        "확인되지 않은 조건: 가상 일반 미확인 조건",
+        "참고: 가상 공통 미확인 조건",
+        "참고: 가상 일반 미확인 조건",
     ]
 
 
@@ -509,8 +509,8 @@ def test_unverified_notes_are_merged_across_programs(client):
     _set_unverified_notes(session)
     body = client.post("/evaluate", json=_request("engineering")).json()
     warnings = body["warnings"]
-    assert warnings.count("확인되지 않은 조건: 가상 공통 미확인 조건") == 1
-    assert "(일반프로그램 기준) 확인되지 않은 조건: 가상 일반 미확인 조건" in warnings
+    assert warnings.count("참고: 가상 공통 미확인 조건") == 1
+    assert "(일반프로그램 기준) 참고: 가상 일반 미확인 조건" in warnings
 
 
 def test_program_without_categories_is_not_complete(client):

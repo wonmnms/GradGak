@@ -1,4 +1,5 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import styles from './Layout.module.css';
 
 const steps = [
@@ -8,6 +9,12 @@ const steps = [
 ];
 
 export default function Layout() {
+  const { pathname } = useLocation();
+  // 화면을 옮기면 이전 화면의 스크롤 위치를 이어받지 않도록 맨 위로 올린다.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
