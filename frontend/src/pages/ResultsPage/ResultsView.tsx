@@ -10,8 +10,11 @@ import {
   progressLabel,
   remainingCoursesLabel,
   remainingLabel,
+  isSingleCourseGroup,
+  splitUnmatched,
   statusLabels,
 } from './results.presentation';
+import type { Course } from '../../types/api';
 import type {
   CommonRequirement,
   CreditCategory,
@@ -55,39 +58,42 @@ function RemainingCourses({ category }: { category: CreditCategory }) {
 function RequirementList({ items }: { items: CommonRequirement[] }) {
   return (
     <ul className={styles.requirements}>
-      {items.map((item) => (
-        <li key={item.id}>
-          <div className={styles.requirementRow}>
-            <strong>{item.label}</strong>
-            <span className={styles.requirementValue}>
-              {hasCourseCount(item) && (
-                <span className={styles.detail}>
-                  이수 {item.completed_count}과목 / 필요 {item.required_count}과목 이상
-                </span>
-              )}
-              <StatusBadge status={item.status} />
-            </span>
-          </div>
-          {hasCourseCount(item) && (
-            <details className={styles.courseDetails}>
-              <summary>
-                지정 과목 {item.courses.length}개 중 {item.required_count}개 이상 이수 · 과목 보기
-              </summary>
-              <p className={styles.hint}>아래 과목을 전부 이수해야 한다는 뜻이 아닙니다.</p>
-              <ul>
-                {item.courses.map((course, index) => (
-                  <li key={(course.course_code ?? course.name) + '-' + index}>
-                    <span>{course.name}</span>
-                    <span className={course.completed ? styles.met : styles.detail}>
-                      {course.completed ? '이수' : '미이수'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </li>
-      ))}
+      {items.map((item) => {
+        const compact = hasCourseCount(item) && isSingleCourseGroup(item);
+        return (
+          <li key={item.id}>
+            <div className={styles.requirementRow}>
+              <strong>{item.label}</strong>
+              <span className={styles.requirementValue}>
+                {hasCourseCount(item) && !compact && (
+                  <span className={styles.detail}>
+                    이수 {item.completed_count}과목 / 필요 {item.required_count}과목 이상
+                  </span>
+                )}
+                <StatusBadge status={item.status} />
+              </span>
+            </div>
+            {hasCourseCount(item) && !compact && (
+              <details className={styles.courseDetails}>
+                <summary>
+                  지정 과목 {item.courses.length}개 중 {item.required_count}개 이상 이수 · 과목 보기
+                </summary>
+                <p className={styles.hint}>아래 과목을 전부 이수해야 한다는 뜻이 아닙니다.</p>
+                <ul>
+                  {item.courses.map((course, index) => (
+                    <li key={(course.course_code ?? course.name) + '-' + index}>
+                      <span>{course.name}</span>
+                      <span className={course.completed ? styles.met : styles.detail}>
+                        {course.completed ? '이수' : '미이수'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -197,13 +203,17 @@ const summaryDescriptions: Record<ResultStatus, string> = {
 };
 export default function ResultsView({
   result,
+  courses,
   onEdit,
 }: {
   result: EvaluationResult;
+  /** 판정 요청에 쓴 이수과목. unmatched_courses의 index가 가리키는 배열 */
+  courses: Course[];
   onEdit: () => void;
 }) {
   const simulated = result.planned_included;
-  const summary = getResultSummary(result);
+  const summary = getResultSummary(result, courses);
+  const unmatched = splitUnmatched(result, courses);
   return (
     <>
       <section className={styles.summaryCard} aria-labelledby="graduation-title" aria-live="polite">
@@ -233,17 +243,34 @@ export default function ResultsView({
           </ul>
         </section>
       )}
-      {result.unmatched_courses.length > 0 && (
+      {unmatched.other.length > 0 && (
         <section className={styles.warningPanel} aria-labelledby="unmatched-title">
-          <h2 id="unmatched-title">확인이 필요한 과목 {result.unmatched_courses.length}개</h2>
+          <h2 id="unmatched-title">확인이 필요한 과목 {unmatched.other.length}개</h2>
           <p>
             과목 데이터와 매칭되지 않아 과목·그룹 판정에서 빠진 과목입니다. 인정 성적이면 총학점에는
             포함됩니다. 검수 화면에서 과목명과 학수번호를 확인해 주세요.
           </p>
-          <NoticeList items={result.unmatched_courses} />
+          <NoticeList items={unmatched.other} />
           <Button variant="secondary" onClick={onEdit}>
             검수 화면에서 확인
           </Button>
+        </section>
+      )}
+      {unmatched.liberal.length > 0 && (
+        <section
+          className={unmatched.other.length > 0 ? styles.warningPanel : styles.neutralPanel}
+          aria-label="과목 데이터에 없는 교양 과목"
+        >
+          <details className={styles.liberalDetails}>
+            <summary>
+              과목 데이터에 없는 교양 과목 {unmatched.liberal.length}개 (교양 학점에는 반영됨)
+            </summary>
+            <ul>
+              {unmatched.liberal.map((course) => (
+                <li key={course.index + '-' + course.reason}>{course.name}</li>
+              ))}
+            </ul>
+          </details>
         </section>
       )}
       {result.excluded_courses.length > 0 && (

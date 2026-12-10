@@ -7,6 +7,8 @@ import {
   creditProgress,
   formatCredit,
   getResultSummary,
+  isSingleCourseGroup,
+  splitUnmatched,
   hasCourseCount,
   isMissingListUnsettled,
   progressLabel,
@@ -417,4 +419,63 @@ test('mock 응답의 영역은 remaining_courses를 항상 갖고 미충족 영�
   const unmet = getMockResults('unmet', 'engineering', 'ai').program_results[0].categories[0];
   assert.equal(unmet.status, 'unmet');
   assert.ok(unmet.remaining_courses.length > 0);
+});
+
+const notice = (index, reason = '과목 데이터에서 찾지 못했습니다.') => ({
+  index,
+  name: '과목' + index,
+  reason,
+});
+test('매칭 실패 과목을 교양(교필·교선)과 그 외로 나눈다', () => {
+  const courses = [
+    { category: '교필' },
+    { category: ' 교선 ' },
+    { category: '전선' },
+    { category: '' },
+  ];
+  const result = { unmatched_courses: [notice(0), notice(1), notice(2), notice(3), notice(9)] };
+  const { liberal, other } = splitUnmatched(result, courses);
+  assert.deepEqual(
+    liberal.map((n) => n.index),
+    [0, 1],
+  );
+  // 전공·빈 이수구분·범위 밖 index는 모두 other로 본다
+  assert.deepEqual(
+    other.map((n) => n.index),
+    [2, 3, 9],
+  );
+});
+test('교양 과목이어도 모호 매칭 안내는 other로 본다', () => {
+  const ambiguous = notice(
+    0,
+    '같은 이름·학수번호의 과목 후보가 여러 개라 하나로 확정하지 못했습니다.',
+  );
+  const { liberal, other } = splitUnmatched({ unmatched_courses: [ambiguous] }, [
+    { category: '교필' },
+  ]);
+  assert.equal(liberal.length, 0);
+  assert.equal(other.length, 1);
+});
+test('교양 과목만 매칭 실패면 헤드라인은 서버 판정을 보여 준다', () => {
+  const result = getMockResults('thesis-unmet', 'engineering', 'ai');
+  result.unmatched_courses = [notice(0), notice(1)];
+  const courses = [{ category: '교필' }, { category: '교선' }];
+  assert.deepEqual(getResultSummary(result, courses), {
+    status: 'unmet',
+    label: '졸업요건 미충족',
+    needsReview: false,
+  });
+  // 전공 등 교양 외 과목이 하나라도 있으면 확인 필요
+  const mixed = [{ category: '교필' }, { category: '전선' }];
+  assert.equal(getResultSummary(result, mixed).label, '확인 필요');
+});
+test('과목 1개·필요 1과목 그룹만 한 줄 표시 대상이다', () => {
+  const course = { course_code: null, name: 'C프로그래밍', completed: false };
+  const group = { id: 'g', label: '필수 이수: C프로그래밍', status: 'unmet', completed_count: 0 };
+  assert.equal(isSingleCourseGroup({ ...group, required_count: 1, courses: [course] }), true);
+  assert.equal(
+    isSingleCourseGroup({ ...group, required_count: 1, courses: [course, course] }),
+    false,
+  );
+  assert.equal(isSingleCourseGroup({ ...group, required_count: 2, courses: [course] }), false);
 });

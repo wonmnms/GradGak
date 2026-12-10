@@ -193,7 +193,7 @@ export function getMockResults(
       scenario === 'pending' || scenario === 'pending-unmet'
         ? ['규칙 데이터가 미완성이라 최종 충족으로 판정할 수 없습니다.']
         : scenario === 'review'
-          ? ['(일반프로그램 기준) 가상 과목의 PDF 학점과 과목 데이터 학점이 다릅니다.']
+          ? ['(일반프로그램 기준) 가상 과목의 성적 파일 학점과 과목 데이터 학점이 다릅니다.']
           : [],
     planned_included: false,
   };
