@@ -8,6 +8,7 @@ from app.models import (
     Course,
     CourseGroupRequirement,
     CourseGroupRequirementCourse,
+    CourseNumber,
     GraduationRequirement,
     NonCreditRequirement,
     RequirementCategory,
@@ -76,6 +77,23 @@ def get_rule_bundle(session, admission_year, program, sub_major):
             .order_by(RequirementCategoryCourse.category_id, RequirementCategoryCourse.course_id)
         ):
             links.setdefault(link.category_id, []).append(link)
+        link_course_ids = {link.course_id for rows in links.values() for link in rows}
+        link_courses = {
+            course.course_id: course
+            for course in session.scalars(
+                select(Course).where(Course.course_id.in_(link_course_ids))
+            )
+        }
+        link_numbers: dict[int, list[str]] = {}
+        for course_id, number in session.execute(
+            select(CourseNumber.course_id, CourseNumber.course_number)
+            .where(
+                CourseNumber.course_id.in_(link_course_ids),
+                CourseNumber.review_status == "verified",
+            )
+            .order_by(CourseNumber.course_number)
+        ):
+            link_numbers.setdefault(course_id, []).append(number)
         if any(
             row.parent_category_id is not None and row.parent_category_id not in category_codes
             for row in categories
@@ -139,6 +157,9 @@ def get_rule_bundle(session, admission_year, program, sub_major):
                         "include_courses": [
                             {
                                 "course_id": link.course_id,
+                                "name": link_courses[link.course_id].name,
+                                "credits": link_courses[link.course_id].credits,
+                                "course_numbers": link_numbers.get(link.course_id, []),
                                 "counted_credits": None
                                 if link.counted_credits is None
                                 else float(link.counted_credits),

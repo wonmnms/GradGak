@@ -445,6 +445,7 @@ def test_category_credits_are_evaluated_and_final_status_can_be_met(client):
             "remaining": 0,
             "status": "met",
             "reason": None,
+            "remaining_courses": [],
         },
         {
             "id": "TEST_GENERAL",
@@ -454,6 +455,7 @@ def test_category_credits_are_evaluated_and_final_status_can_be_met(client):
             "remaining": 0,
             "status": "met",
             "reason": None,
+            "remaining_courses": [],
         },
     ]
     assert body["graduation_status"] == "met"
@@ -699,3 +701,22 @@ def test_courses_unsupported_scope_is_400(client, overrides, code):
 
 def test_courses_invalid_query_is_422(client):
     assert client.get("/courses", params=_scope("invalid")).status_code == 422
+
+
+def test_unmet_course_list_category_returns_remaining_courses(client):
+    session = app.dependency_overrides[get_db]()
+    _configure_general_categories(session)
+    target = session.query(RequirementCategory).filter_by(category="TEST_GENERAL").one()
+    target.count_method = "course_list"
+    target.classifications = None
+    session.flush()
+    body = client.post("/evaluate", json=_request("general")).json()
+    categories = {row["id"]: row for row in body["program_results"][0]["categories"]}
+    assert categories["TEST_GENERAL"]["status"] == "unmet"
+    assert (
+        categories["TEST_GENERAL"]["remaining_courses"]
+        == [{"name": "가상일반모호", "course_numbers": [], "credits": 3, "counted_credits": None}]
+        * 2
+    )
+    # 다른 방식의 영역은 빈 목록이다.
+    assert categories["virtual_pool"]["remaining_courses"] == []

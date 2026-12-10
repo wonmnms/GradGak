@@ -91,6 +91,17 @@ class CreditResult(BaseModel):
     status: Status
 
 
+class RemainingCourse(BaseModel):
+    """미충족 영역에서 아직 이수 인정되지 않은 과목 후보. 개설 학기·선수과목은 보지 않는다."""
+
+    name: str
+    course_numbers: list[str] = Field(description="verified 4자리 과목번호")
+    credits: int | None = Field(description="과목 카탈로그 학점")
+    counted_credits: float | None = Field(
+        description="이 영역에서 인정하는 학점(예: 설계 학점). 별도 값이 없으면 null"
+    )
+
+
 class CategoryResult(BaseModel):
     id: str
     label: str
@@ -100,6 +111,8 @@ class CategoryResult(BaseModel):
     status: Status
     # 판정 보류 사유 (api-spec 참고)
     reason: str | None = None
+    # 인정 과목 목록 방식(course_list)이고 unmet일 때만 채운다. 이름순
+    remaining_courses: list[RemainingCourse] = Field(default_factory=list)
 
 
 class MissingCourse(BaseModel):

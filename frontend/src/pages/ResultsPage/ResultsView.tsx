@@ -1,16 +1,20 @@
+import { Fragment } from 'react';
 import Button from '../../components/Button/Button';
 import {
+  countedCreditsLabel,
   creditProgress,
   formatCredit,
   getResultSummary,
   hasCourseCount,
   isMissingListUnsettled,
   progressLabel,
+  remainingCoursesLabel,
   remainingLabel,
   statusLabels,
 } from './results.presentation';
 import type {
   CommonRequirement,
+  CreditCategory,
   CourseNotice,
   EvaluationResult,
   Program,
@@ -25,6 +29,28 @@ const programTitles: Record<Program, string> = {
 };
 function StatusBadge({ status }: { status: ResultStatus }) {
   return <span className={styles.badge + ' ' + styles[status]}>{statusLabels[status]}</span>;
+}
+function RemainingCourses({ category }: { category: CreditCategory }) {
+  const courses = category.remaining_courses;
+  return (
+    <details className={styles.remainingCourses}>
+      <summary>{remainingCoursesLabel(courses)}</summary>
+      <ul>
+        {courses.map((course, index) => {
+          const counted = countedCreditsLabel(category, course);
+          return (
+            <li key={course.name + index}>
+              <span>{course.name}</span>
+              <span className={styles.detail}>
+                {formatCredit(course.credits)}학점{counted && ' · ' + counted}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className={styles.hint}>개설 학기와 선수과목은 확인하지 않은 목록입니다.</p>
+    </details>
+  );
 }
 function RequirementList({ items }: { items: CommonRequirement[] }) {
   return (
@@ -111,20 +137,29 @@ function ProgramCard({ result }: { result: ProgramResult }) {
         </thead>
         <tbody>
           {result.categories.map((item) => (
-            <tr key={item.id}>
-              <th scope="row">
-                {item.label}
-                {item.status === 'pending' && item.reason && (
-                  <span className={styles.reason}>{item.reason}</span>
-                )}
-              </th>
-              <td>{formatCredit(item.required)}</td>
-              <td>{formatCredit(item.earned)}</td>
-              <td className={styles.remaining}>{formatCredit(item.remaining)}</td>
-              <td>
-                <span className={styles[item.status]}>{statusLabels[item.status]}</span>
-              </td>
-            </tr>
+            <Fragment key={item.id}>
+              <tr>
+                <th scope="row">
+                  {item.label}
+                  {item.status === 'pending' && item.reason && (
+                    <span className={styles.reason}>{item.reason}</span>
+                  )}
+                </th>
+                <td>{formatCredit(item.required)}</td>
+                <td>{formatCredit(item.earned)}</td>
+                <td className={styles.remaining}>{formatCredit(item.remaining)}</td>
+                <td>
+                  <span className={styles[item.status]}>{statusLabels[item.status]}</span>
+                </td>
+              </tr>
+              {item.status === 'unmet' && item.remaining_courses.length > 0 && (
+                <tr>
+                  <td colSpan={5} className={styles.remainingCell}>
+                    <RemainingCourses category={item} />
+                  </td>
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
       </table>

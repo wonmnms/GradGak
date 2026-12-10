@@ -10,7 +10,9 @@ import {
   hasCourseCount,
   isMissingListUnsettled,
   progressLabel,
+  remainingCoursesLabel,
   remainingLabel,
+  countedCreditsLabel,
 } from '../src/pages/ResultsPage/results.presentation.ts';
 const scenarios = [
   'pending',
@@ -392,4 +394,27 @@ test('comparePlan은 현재 결과에 없는 영역을 이전 값 없음으로 �
   ]);
   const [, major] = comparePlan(current, simulated).programs[0].rows;
   assert.deepEqual([major.before, major.beforeStatus, major.becameMet], [null, null, false]);
+});
+
+test('들을 수 있는 과목 개수와 영역 인정 학점 표시', () => {
+  const courses = [
+    { name: '가', course_numbers: [], credits: 3, counted_credits: 3 },
+    { name: '나', course_numbers: [], credits: 3, counted_credits: null },
+  ];
+  assert.equal(remainingCoursesLabel(courses), '들을 수 있는 과목 2개');
+  assert.equal(countedCreditsLabel({ label: '설계' }, courses[0]), '설계 3학점');
+  assert.equal(countedCreditsLabel({ label: '설계' }, courses[1]), null);
+});
+test('mock 응답의 영역은 remaining_courses를 항상 갖고 미충족 영역에만 채운다', () => {
+  for (const scenario of scenarios) {
+    for (const program of getMockResults(scenario, 'engineering', 'ai').program_results) {
+      for (const category of program.categories) {
+        assert.ok(Array.isArray(category.remaining_courses));
+        if (category.status !== 'unmet') assert.deepEqual(category.remaining_courses, []);
+      }
+    }
+  }
+  const unmet = getMockResults('unmet', 'engineering', 'ai').program_results[0].categories[0];
+  assert.equal(unmet.status, 'unmet');
+  assert.ok(unmet.remaining_courses.length > 0);
 });

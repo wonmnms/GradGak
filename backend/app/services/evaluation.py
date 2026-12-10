@@ -22,6 +22,7 @@ from app.schemas.evaluation import (
     MissingCourse,
     NonCreditResult,
     ProgramResult,
+    RemainingCourse,
 )
 from app.services.course_matching import normalize_course_name
 from app.services.rule_errors import InvalidRuleDataError
@@ -383,6 +384,33 @@ def _category_contributions(category: Mapping, recognized: _Recognized) -> dict[
     return result
 
 
+def _remaining_courses(members: list[dict], recognized: _Recognized) -> list[RemainingCourse]:
+    """course_list 영역의 include 과목 중 아직 이수 인정되지 않은 과목(이수·verified 대체 제외)."""
+    found: dict[int, RemainingCourse] = {}
+    for member in members:
+        if member["count_method"] != COUNT_COURSE_LIST:
+            continue
+        include = {course["course_id"]: course for course in member["include_courses"]}
+        allowed = member.get("allowed_course_credits")
+        candidates = [
+            row.candidates
+            for row in recognized.credit_rows
+            if row.course_id is not None and _credits_allowed(row.credits, allowed)
+        ]
+        taken = set(_assign(candidates, set(include)))
+        for course_id, course in include.items():
+            if course_id in taken:
+                continue
+            item = RemainingCourse(
+                name=course["name"],
+                course_numbers=list(course["course_numbers"]),
+                credits=course["credits"],
+                counted_credits=course["counted_credits"],
+            )
+            found.setdefault(course_id, item)
+    return sorted(found.values(), key=lambda item: (item.name, item.course_numbers))
+
+
 def _evaluate_categories(
     categories: list[dict], recognized: _Recognized
 ) -> tuple[list[CategoryResult], list[str]]:
@@ -458,6 +486,9 @@ def _evaluate_categories(
                 earned=earned,
                 remaining=round(max(required - earned, 0), CREDIT_DECIMALS),
                 status=STATUS_MET if earned >= required else STATUS_UNMET,
+                remaining_courses=[]
+                if earned >= required
+                else _remaining_courses(members, recognized),
             )
         )
     return results, warnings
