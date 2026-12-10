@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.routers import evaluate, health, transcripts
+from app.routers import courses, evaluate, health, transcripts
 
 app = FastAPI(title="GradGak API")
 
@@ -18,3 +18,5 @@ app.include_router(health.router)
 app.include_router(transcripts.router)
 
 app.include_router(evaluate.router)
+
+app.include_router(courses.router)

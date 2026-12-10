@@ -28,6 +28,10 @@ class EvaluateRequest(BaseModel):
     thesis_passed: bool
     topcit_taken: bool
     courses: list[Course]
+    include_planned: bool = Field(
+        default=False,
+        description="True면 성적이 없는(수강 예정) 과목을 이수한 것으로 보고 판정한다(시뮬레이션)",
+    )
 
 
 class EvaluateErrorDetail(BaseModel):
@@ -132,3 +136,14 @@ class EvaluationResult(BaseModel):
         default_factory=list, description="규칙 데이터가 미완성이라 판정을 보류한 항목"
     )
     warnings: list[str] = Field(default_factory=list)
+    planned_included: bool = Field(
+        default=False, description="수강 예정 과목을 이수한 것으로 본 시뮬레이션 결과인지"
+    )
+
+
+class CatalogCourseItem(BaseModel):
+    """`GET /courses` 항목: 자동완성용 과목. 판정 정보는 넣지 않는다."""
+
+    name: str
+    course_numbers: list[str] = Field(description="verified 4자리 과목번호")
+    credits: int | None

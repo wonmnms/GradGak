@@ -91,6 +91,20 @@ test('evaluate는 JSON으로 POST /evaluate를 호출한다', async () => {
   assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(calls[0].init.body), request);
 });
+test('listCourses는 범위를 쿼리로 붙여 GET /courses를 호출한다', async () => {
+  const items = [{ name: '가상과목', course_numbers: ['9001'], credits: 3 }];
+  const { calls, fetchImpl } = recordingFetch(() => jsonResponse(200, items));
+  const client = createHttpClient(BASE, fetchImpl);
+  const query = { admission_year: 2024, program: 'general', sub_major: 'ai' };
+  assert.deepEqual(await client.listCourses(query), items);
+  assert.equal(calls[0].url, `${BASE}/courses?admission_year=2024&program=general&sub_major=ai`);
+  assert.equal(calls[0].init.method, 'GET');
+
+  const failing = createHttpClient(BASE, async () =>
+    jsonResponse(400, { detail: { code: 'UNSUPPORTED_SCOPE', message: 'x' } }),
+  );
+  await assert.rejects(failing.listCourses(query), (e) => e.code === 'UNSUPPORTED_SCOPE');
+});
 test('parseTranscript는 file 필드 1개로 multipart 요청을 보낸다', async () => {
   const body = { admission_year: 2024, courses: [], parse_warnings: [] };
   const { calls, fetchImpl } = recordingFetch(() => jsonResponse(200, body));
@@ -154,6 +168,7 @@ test('mock 응답 최상위 필드는 /evaluate 명세와 같다', () => {
     'excluded_courses',
     'graduation_status',
     'pending_data',
+    'planned_included',
     'program_results',
     'unmatched_courses',
     'warnings',

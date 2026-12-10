@@ -8,12 +8,24 @@ import type { DraftContextValue, DraftState } from './draftContext';
 export function DraftProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<DraftState>(emptyDraft);
   const [transcript, setTranscript] = useState<TranscriptParseResponse | null>(null);
-  const [result, setResult] = useState<EvaluationResult | null>(null);
+  const [outcome, setOutcome] = useState<{
+    result: EvaluationResult;
+    simulation: EvaluationResult | null;
+  } | null>(null);
+  const result = outcome?.result ?? null;
+  const simulation = outcome?.simulation ?? null;
+
+  const setResult = useCallback(
+    (value: EvaluationResult | null, nextSimulation: EvaluationResult | null = null) => {
+      setOutcome(value ? { result: value, simulation: nextSimulation } : null);
+    },
+    [],
+  );
 
   const setDraftField = useCallback(
     <K extends keyof DraftState>(field: K, value: DraftState[K]) => {
       setDraft((prev) => ({ ...prev, [field]: value }));
-      setResult(null);
+      setOutcome(null);
     },
     [],
   );
@@ -21,18 +33,18 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   const loadTranscript = useCallback((value: TranscriptParseResponse) => {
     setTranscript(value);
     setDraft((prev) => ({ ...prev, admissionYear: value.admission_year }));
-    setResult(null);
+    setOutcome(null);
   }, []);
 
   const setCourses = useCallback((courses: Course[]) => {
     setTranscript((prev) => (prev ? { ...prev, courses } : prev));
-    setResult(null);
+    setOutcome(null);
   }, []);
 
   const resetDraft = useCallback(() => {
     setDraft(emptyDraft);
     setTranscript(null);
-    setResult(null);
+    setOutcome(null);
   }, []);
 
   const value = useMemo<DraftContextValue>(
@@ -43,10 +55,21 @@ export function DraftProvider({ children }: { children: ReactNode }) {
       loadTranscript,
       setCourses,
       result,
+      simulation,
       setResult,
       resetDraft,
     }),
-    [draft, setDraftField, transcript, loadTranscript, setCourses, result, resetDraft],
+    [
+      draft,
+      setDraftField,
+      transcript,
+      loadTranscript,
+      setCourses,
+      result,
+      simulation,
+      setResult,
+      resetDraft,
+    ],
   );
 
   return <DraftContext.Provider value={value}>{children}</DraftContext.Provider>;

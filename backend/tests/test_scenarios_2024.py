@@ -574,3 +574,43 @@ def test_12_unsupported_admission_year(client, catalog):
     response = client.post("/evaluate", json=request([], year=2023))
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "UNSUPPORTED_ADMISSION_YEAR"
+
+
+# ---------------------------------------------------------------- 13, 수강 예정 과목 시뮬레이션
+
+
+def test_13_two_planned_major_courses_fill_general_major_only_when_simulated(client, catalog):
+    """전공 54(6 부족) + 수강 예정 전선 2과목: include_planned면 60으로 충족, 아니면 그대로 부족."""
+    t = general_major(catalog, fillers=11)  # 전공 54
+    t.welcome().liberal(10).liberal(32, prefix="추가교양")  # 교양 31 + 총학점 충분
+    t.many(FILLERS[11:13], "전선", grade=None)  # 수강 예정(성적 없음)
+
+    current = evaluate(client, request(t.rows, program="general"))
+    assert current["planned_included"] is False
+    assert numbers(category(current, "general", "major")) == (60, 54, 6, "unmet")
+    assert current["graduation_status"] == "unmet"
+
+    body = request(t.rows, program="general")
+    body["include_planned"] = True
+    simulated = evaluate(client, body)
+    assert simulated["planned_included"] is True
+    assert numbers(category(simulated, "general", "major")) == (60, 60, 0, "met")
+    assert program_result(simulated, "general")["status"] == "met"
+    assert simulated["graduation_status"] == "met"
+    assert "시뮬레이션" in simulated["warnings"][0]
+
+
+def test_13b_planned_course_fills_engineering_design(client, catalog):
+    """설계 11학점 학생이 알고리즘(설계 1)을 수강 예정으로 넣으면 시뮬레이션에서 설계 12 충족."""
+    t = engineering_student(catalog, design_drop=True)
+    t.course("알고리즘", "전선", grade=None)
+
+    current = evaluate(client, request(t.rows))
+    assert numbers(category(current, "engineering", "engineering_design")) == (12, 11, 1, "unmet")
+
+    body = request(t.rows)
+    body["include_planned"] = True
+    simulated = evaluate(client, body)
+    assert numbers(category(simulated, "engineering", "engineering_design")) == (12, 12, 0, "met")
+    assert program_result(simulated, "engineering")["status"] == "met"
+    assert simulated["graduation_status"] == "met"
