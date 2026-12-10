@@ -1,13 +1,18 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../../components/Button/Button';
 import { apiConfig } from '../../api';
 import { useDraft } from '../../context/useDraft';
+import PlanComparisonView from './PlanComparisonView';
 import ResultsView from './ResultsView';
+import { comparePlan } from './results.comparison';
 import styles from './ResultsPage.module.css';
 
 export default function ResultsPage() {
   const navigate = useNavigate();
-  const { result, transcript } = useDraft();
+  const { result, simulation, transcript } = useDraft();
+  // 수강 예정 과목이 있으면 기본으로 수강 후 예상 결과를 보여 주고, 현재 상태로 바꿔 볼 수 있다.
+  const [showCurrent, setShowCurrent] = useState(false);
   const editCourses = () => navigate('/review');
 
   if (!result) {
@@ -55,7 +60,29 @@ export default function ResultsPage() {
           ? '일반 선택자는 일반 프로그램 요건과 공통 요건을 충족해야 합니다.'
           : '공학 선택자는 공학·일반 프로그램 요건과 공통 요건을 모두 충족해야 합니다.'}
       </p>
-      <ResultsView result={result} onEdit={editCourses} />
+      {simulation && (
+        <>
+          <PlanComparisonView comparison={comparePlan(result, simulation)} />
+          <div className={styles.viewToggle} role="group" aria-label="상세 결과 보기 선택">
+            <p>아래 상세 결과:</p>
+            <Button
+              variant={showCurrent ? 'secondary' : 'primary'}
+              aria-pressed={!showCurrent}
+              onClick={() => setShowCurrent(false)}
+            >
+              수강 후 예상 결과
+            </Button>
+            <Button
+              variant={showCurrent ? 'primary' : 'secondary'}
+              aria-pressed={showCurrent}
+              onClick={() => setShowCurrent(true)}
+            >
+              현재 이수 상태
+            </Button>
+          </div>
+        </>
+      )}
+      <ResultsView result={simulation && !showCurrent ? simulation : result} onEdit={editCourses} />
       <div className={styles.actions}>
         <div>
           <h2>이수내역이 다르게 보이나요?</h2>

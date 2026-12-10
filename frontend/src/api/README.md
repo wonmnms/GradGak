@@ -1,6 +1,6 @@
 # api
 
-docs/api-spec.md(#40 머지 기준)의 `/transcripts/parse`, `/evaluate`를 호출하는 공통 클라이언트입니다(#22).
+docs/api-spec.md(#40 머지 기준)의 `/transcripts/parse`, `/evaluate`, `GET /courses`(수강 예정 과목 자동완성)를 호출하는 공통 클라이언트입니다(#22).
 
 ## 사용법
 

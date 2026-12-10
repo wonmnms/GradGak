@@ -1,5 +1,7 @@
 import type {
+  CatalogCourseItem,
   Course,
+  CourseCatalogQuery,
   CourseNotice,
   EvaluateRequest,
   EvaluationResult,
@@ -72,8 +74,20 @@ function isPassing(grade: string | null): boolean {
   return !['F', 'NP'].includes(grade.trim().toUpperCase());
 }
 
-function excludedReason(course: Course): string | null {
-  if (course.grade === null) return '성적이 비어 있어 학점·이수로 인정하지 않았습니다.';
+/** 자동완성용 가상 과목 목록. 실제 교육과정 과목이 아닙니다. */
+export const MOCK_CATALOG: CatalogCourseItem[] = [
+  { name: '가상과목 E', course_numbers: ['9001'], credits: 3 },
+  { name: '가상과목 F', course_numbers: ['9002'], credits: 3 },
+  { name: '가상과목 G', course_numbers: [], credits: 2 },
+];
+
+const MOCK_PLANNED_WARNING =
+  '수강 예정 과목(성적 없음)을 이수한 것으로 가정해 계산한 시뮬레이션 결과입니다. 현재 이수 상태가 아닙니다. (가상 응답)';
+
+function excludedReason(course: Course, includePlanned: boolean): string | null {
+  if (!course.grade?.trim()) {
+    return includePlanned ? null : '성적이 비어 있어 학점·이수로 인정하지 않았습니다.';
+  }
   if (!isPassing(course.grade))
     return `성적 '${course.grade}'은(는) 학점·이수로 인정하지 않았습니다.`;
   return null;
@@ -117,7 +131,7 @@ export function buildMockEvaluation(request: EvaluateRequest): EvaluationResult 
   let earned = 0;
 
   request.courses.forEach((course, index) => {
-    const reason = excludedReason(course);
+    const reason = excludedReason(course, request.include_planned === true);
     if (reason) {
       excluded.push({ index, name: course.name, reason });
       return;
@@ -170,7 +184,11 @@ export function buildMockEvaluation(request: EvaluateRequest): EvaluationResult 
     unmatched_courses: unmatched,
     excluded_courses: excluded,
     pending_data: ['engineering:engineering_subject'],
-    warnings: ['규칙 데이터가 미완성이라 최종 충족으로 판정할 수 없습니다. (가상 응답)'],
+    warnings: [
+      ...(request.include_planned ? [MOCK_PLANNED_WARNING] : []),
+      '규칙 데이터가 미완성이라 최종 충족으로 판정할 수 없습니다. (가상 응답)',
+    ],
+    planned_included: request.include_planned === true,
   };
 }
 
@@ -235,6 +253,18 @@ export function createMockClient(options: MockClientOptions = {}): ApiClient {
         });
       }
       return buildMockEvaluation(request);
+    },
+    async listCourses(query: CourseCatalogQuery, requestOptions?: RequestOptions) {
+      await wait(delayMs, requestOptions?.signal);
+      if (query.admission_year !== 2024) {
+        throw new ApiError({
+          kind: 'http',
+          status: 400,
+          code: 'UNSUPPORTED_ADMISSION_YEAR',
+          message: `${query.admission_year}학번 졸업요건은 아직 지원하지 않습니다.`,
+        });
+      }
+      return MOCK_CATALOG.map((item) => ({ ...item, course_numbers: [...item.course_numbers] }));
     },
   };
 }

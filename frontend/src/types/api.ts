@@ -47,6 +47,8 @@ export interface EvaluateRequest {
   topcit_taken: boolean;
   /** 검수·수정을 마친 이수과목. 응답의 index는 이 배열의 위치(0부터) */
   courses: Course[];
+  /** true면 성적이 없는(수강 예정) 과목을 이수한 것으로 보고 판정한다(시뮬레이션). 기본 false */
+  include_planned?: boolean;
 }
 
 export interface GroupCourseResult {
@@ -128,6 +130,23 @@ export interface EvaluationResult {
   pending_data: string[];
   /** 학점 불일치, 대체 과목 중복 등 안내 문장 */
   warnings: string[];
+  /** 수강 예정 과목을 이수한 것으로 본 시뮬레이션 결과인지(include_planned 요청) */
+  planned_included: boolean;
+}
+
+// ── GET /courses ────────────────────────────────────────
+export interface CourseCatalogQuery {
+  admission_year: number;
+  program: Program;
+  sub_major: SubMajor;
+}
+
+/** 수강 예정 과목 자동완성용 과목. 판정 정보는 없다 */
+export interface CatalogCourseItem {
+  name: string;
+  /** verified 4자리 과목번호(학정번호 가운데 칸). 없으면 빈 배열 */
+  course_numbers: string[];
+  credits: number | null;
 }
 
 export type EvaluateErrorCode =
