@@ -15,6 +15,14 @@ import {
   statusGlyphs,
   statusLabels,
 } from './results.presentation';
+import { STANDARD_SEMESTERS } from './progress.constants.ts';
+import {
+  getHeroHeadline,
+  neededLabel,
+  PROGRESS_CAPTION,
+  signedCredits,
+  summarizeProgress,
+} from './results.progress.ts';
 import { StatusBadge, StatusText } from './StatusText';
 import type { Course } from '../../types/api';
 import type {
@@ -55,23 +63,40 @@ export function VerdictHero({
   courses: Course[];
 }) {
   const summary = getResultSummary(result, courses);
+  const headline = getHeroHeadline(result, courses);
+  const progress = headline.progress ? summarizeProgress(result, courses) : null;
+  const progressAfter = progress && simulation ? summarizeProgress(simulation, courses) : null;
   const unmetCount = collectRemaining(result).length;
   const pendingCount = countPending(result);
   return (
     <section
-      className={styles.hero + ' ' + styles['hero-' + summary.status]}
+      className={
+        styles.hero +
+        ' ' +
+        (headline.progress ? styles['hero-progress'] : styles['hero-' + summary.status])
+      }
       aria-labelledby="graduation-title"
       aria-live="polite"
     >
       <p className={styles.heroEyebrow}>
         {simulation ? '최종 졸업 판정 · 현재 기준' : '최종 졸업 판정'}
       </p>
-      <h2 id="graduation-title" className={styles.heroTitle + ' ' + styles[summary.status]}>
-        <span aria-hidden="true">
-          {summary.status === 'review' ? '!' : statusGlyphs[summary.status]}{' '}
-        </span>
-        {summary.label}
+      <h2
+        id="graduation-title"
+        className={
+          styles.heroTitle +
+          ' ' +
+          (headline.progress ? styles.heroTitleNeutral : styles[summary.status])
+        }
+      >
+        {!headline.progress && (
+          <span aria-hidden="true">
+            {summary.status === 'review' ? '!' : statusGlyphs[summary.status]}{' '}
+          </span>
+        )}
+        {headline.label}
       </h2>
+      {headline.caption && <p className={styles.heroCaption}>{headline.caption}</p>}
       <p className={styles.heroText}>
         {summary.needsReview
           ? `서버 판정은 '${statusLabels[result.graduation_status]}'이지만, 과목 데이터와 맞지 않아 판정에서 빠진 과목이 있습니다. 아래 과목을 먼저 확인하세요.`
@@ -125,6 +150,48 @@ export function VerdictHero({
           </div>
         )}
       </dl>
+      {progress && (
+        <>
+          <dl className={styles.facts + ' ' + styles.progressFacts} aria-label="학기별 진행도">
+            <div>
+              <dt>이수 학기</dt>
+              <dd>
+                <strong>{progress.completedSemesters}학기</strong>
+                <span> / {STANDARD_SEMESTERS}학기</span>
+                {progress.inProgress && <span className={styles.factAfter}>수강 중 1학기</span>}
+              </dd>
+            </div>
+            <div>
+              <dt>평균 속도</dt>
+              <dd>
+                <strong>{signedCredits(progress.earnedTotal - progress.averagePaceCredits)}</strong>
+                <span>학점</span>
+                <span className={styles.factAfter}>
+                  {progress.completedSemesters}학기 평균 {progress.averagePaceCredits}학점 · 현재{' '}
+                  {progress.earnedTotal}학점 (
+                  {signedCredits(progress.earnedTotal - progress.averagePaceCredits)})
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>남은 학기</dt>
+              <dd>
+                <strong>{progress.remainingSemesters}학기</strong>
+                <span className={styles.factAfter}>{neededLabel(progress)}</span>
+                {progressAfter && (
+                  <span className={styles.factAfter}>
+                    수강 후{' '}
+                    {progressAfter.neededPerSemester === null
+                      ? '부족 학점 없음'
+                      : `학기당 ${progressAfter.neededPerSemester}학점 필요`}
+                  </span>
+                )}
+              </dd>
+            </div>
+          </dl>
+          <p className={styles.progressCaption}>{PROGRESS_CAPTION}</p>
+        </>
+      )}
     </section>
   );
 }
