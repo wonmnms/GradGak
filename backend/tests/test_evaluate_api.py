@@ -478,6 +478,31 @@ def test_pending_data_is_derived_from_categories_without_data(client):
     assert evaluation.PENDING_DATA_REASON in body["warnings"]
 
 
+def test_program_without_categories_is_not_complete(client):
+    session = app.dependency_overrides[get_db]()
+    general = (
+        session.query(GraduationRequirement)
+        .filter_by(admission_year=YEAR, program="general", sub_major="ai")
+        .one()
+    )
+    ids = [
+        row.category_id
+        for row in session.query(RequirementCategory).filter_by(
+            requirement_id=general.requirement_id
+        )
+    ]
+    session.query(RequirementCategoryCourse).filter(
+        RequirementCategoryCourse.category_id.in_(ids)
+    ).delete()
+    session.query(RequirementCategory).filter(RequirementCategory.category_id.in_(ids)).delete()
+    session.flush()
+    courses = [_course(AI_COURSES[0]), _course(AI_COURSES[1])]
+    body = client.post("/evaluate", json=_request("general", courses)).json()
+    assert body["program_results"][0]["categories"] == []
+    assert body["pending_data"] == ["general:categories"]
+    assert body["graduation_status"] == "pending"
+
+
 def test_default_fixture_categories_are_pending(client):
     body = client.post("/evaluate", json=_request("engineering")).json()
     assert body["pending_data"] == ["engineering:TEST", "general:TEST", "general:TEST_GENERAL"]

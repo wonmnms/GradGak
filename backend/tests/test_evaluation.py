@@ -596,6 +596,7 @@ def _category(code, min_credits, method=None, **extra):
         "allowed_course_credits": None,
         "pool_code": None,
         "pool_label": None,
+        "pool_overflow": False,
         "include_courses": [],
         "exclude_course_ids": [],
     }
@@ -616,13 +617,21 @@ def _include(*specs):
 def _general_education_pool():
     pool = {"pool_code": "general_education", "pool_label": "가상교양"}
     return [
-        _category("required_general", 1, "classification", classifications=["교필"], **pool),
+        _category(
+            "required_general",
+            1,
+            "classification",
+            classifications=["교필"],
+            allowed_course_credits=[1],
+            **pool,
+        ),
         _category(
             "balanced_general",
             30,
             "classification",
             classifications=["교선"],
             allowed_course_credits=[3, 4],
+            pool_overflow=True,
             **pool,
         ),
     ]
@@ -739,6 +748,74 @@ def test_classification_exclude_rows_are_not_counted():
     assert [n.index for n in result.unmatched_courses] == [2]
 
 
+def test_classification_exclude_covers_verified_equivalents():
+    bundle = category_bundle(
+        [_category("major", 3, "classification", classifications=["전필"], exclude_course_ids=[91])]
+    )
+    # 옛 과목 90이 verified 관계로 제외 과목 91을 대신하면 90도 세지 않는다.
+    completed = classified((90, 3, "A0", "전필", False, [91]))
+    major = categories_of(evaluate(bundle, completed, True, True))["major"]
+    assert (major.earned, major.status) == (0, STATUS_UNMET)
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_unmatched_row_in_category_with_exclude_list_warns(ambiguous):
+    bundle = category_bundle(
+        [
+            _category(
+                "major",
+                3,
+                "classification",
+                label="가상전공",
+                classifications=["전선"],
+                exclude_course_ids=[91],
+            )
+        ]
+    )
+    completed = [
+        EvaluationCourse(
+            index=0,
+            course_id=None,
+            name="가상미매칭",
+            credits=3,
+            grade="A0",
+            category="전선",
+            ambiguous=ambiguous,
+        )
+    ]
+    result = evaluate(bundle, completed, True, True)
+    assert categories_of(result)["major"].earned == 3
+    assert result.warnings.count(evaluation.UNMATCHED_EXCLUDE_WARNING.format(label="가상전공")) == 1
+
+
+def test_unmatched_row_without_exclude_list_does_not_warn():
+    bundle = category_bundle([_category("major", 3, "classification", classifications=["전선"])])
+    completed = [
+        EvaluationCourse(
+            index=0, course_id=None, name="가상미매칭", credits=3, grade="A0", category="전선"
+        )
+    ]
+    result = evaluate(bundle, completed, True, True)
+    assert not any("제외 여부를 확인할 수 없어" in w for w in result.warnings)
+
+
+def test_category_sum_is_rounded_before_comparison():
+    # 0.1 + 0.1 + 0.1 + 0.7은 float로 1보다 조금 작다. 반올림 후 비교해 1로 충족한다.
+    bundle = category_bundle(
+        [
+            _category(
+                "engineering_design",
+                1,
+                "course_list",
+                include_courses=_include((100, 0.1), (101, 0.1), (102, 0.1), (103, 0.7)),
+            )
+        ]
+    )
+    completed = classified(*[(100 + i, 3, "A0", "전선") for i in range(4)])
+    design = categories_of(evaluate(bundle, completed, True, True))["engineering_design"]
+    assert (design.earned, design.remaining, design.status) == (1, 0, STATUS_MET)
+
+
 def test_course_list_uses_counted_credits_and_ignores_other_courses():
     bundle = category_bundle(
         [_category("engineering_design", 4, "course_list", include_courses=_include((100, 1), 101))]
@@ -799,6 +876,30 @@ def test_course_list_ignores_unmatched_rows():
             30,
             STATUS_UNMET,
         ),
+        # 교필 없이 교선 33학점: 균형교양 초과분이 묶음에 들어가 충족
+        ([(90 + i, 3, "A0", "교선") for i in range(11)], 33, STATUS_MET),
+        # 3학점 교필(예: C프로그래밍·스마트사회와인공지능류) 여러 개 + 교선 24: 교필 3학점은
+        # 필수교양 학점 조건(1학점)에 맞지 않아 세지 않는다 → 균형교양 대체 불가
+        (
+            [(80, 3, "A0", "교필"), (81, 3, "B+", "교필"), (82, 3, "A0", "교필")]
+            + [(90 + i, 3, "A0", "교선") for i in range(8)],
+            24,
+            STATUS_UNMET,
+        ),
+        # 위 + 광운인되기(1학점 교필): 25
+        (
+            [(80, 3, "A0", "교필"), (81, 3, "B+", "교필"), (83, 1, "P", "교필")]
+            + [(90 + i, 3, "A0", "교선") for i in range(8)],
+            25,
+            STATUS_UNMET,
+        ),
+        # 1학점 교필이 여러 개여도 필수교양은 1학점까지만 센다
+        (
+            [(83, 1, "P", "교필"), (84, 1, "P", "교필"), (85, 1, "P", "교필")]
+            + [(90 + i, 3, "A0", "교선") for i in range(9)],
+            28,
+            STATUS_UNMET,
+        ),
     ],
 )
 def test_general_education_pool_is_one_result(specs, earned, status):
@@ -813,8 +914,33 @@ def test_general_education_pool_is_one_result(specs, earned, status):
         earned,
         status,
     )
-    assert pool.remaining == 31 - earned
+    assert pool.remaining == max(31 - earned, 0)
     assert evaluation.ALLOWED_CREDITS_WARNING in result.warnings
+
+
+def test_required_general_courses_cannot_replace_balanced_general():
+    # KLAS 성적표에서 교필로 표시되는 3학점 과목들은 균형교양 30을 대신하지 못한다.
+    rows = [
+        ("C프로그래밍", 3, "A0", "교필"),
+        ("스마트사회와인공지능", 3, "B+", "교필"),
+        ("광운인되기", 1, "P", "교필"),
+        *[(f"가상균형교양{i}", 3, "A0", "교선") for i in range(8)],
+        ("가상균형교양실습", 1, "A0", "교선"),
+    ]
+    completed = [
+        EvaluationCourse(
+            index=index,
+            course_id=200 + index,
+            name=name,
+            credits=credits,
+            grade=grade,
+            category=category,
+        )
+        for index, (name, credits, grade, category) in enumerate(rows)
+    ]
+    result = evaluate(category_bundle(_general_education_pool()), completed, True, True)
+    pool = categories_of(result)["general_education"]
+    assert (pool.earned, pool.remaining, pool.status) == (25, 6, STATUS_UNMET)
 
 
 def test_pool_counts_a_row_once_with_smaller_credits():

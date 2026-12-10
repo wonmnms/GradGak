@@ -105,8 +105,22 @@ def test_credit_seed_sets_category_methods_and_refuses_conflicts():
                 )
                 == 0
             )
-            major = next(row for row in rows if row.category == "major")
+            general = {
+                row.category: row
+                for row in rows
+                if row.requirement_id
+                == next(r for r in requirements if r.program == "general").requirement_id
+            }
+            assert general["balanced_general"].pool_overflow is True
+            assert general["required_general"].pool_overflow is False
+            assert general["required_general"].allowed_course_credits == [1]
+            major = general["major"]
             major.classifications = ["전필"]
+            with pytest.raises(ValueError, match="method conflicts"):
+                seed_verified_credit_rules(session)
+            major.classifications = ["전필", "전선"]
+            # 설정에 없는 컬럼(묶음)에 값이 생겨도 충돌로 본다.
+            major.pool_code = "unexpected_pool"
             with pytest.raises(ValueError, match="method conflicts"):
                 seed_verified_credit_rules(session)
         finally:

@@ -61,9 +61,19 @@ DELETED_GRADE = "(삭제)"
 # - course_list: include 과목(또는 verified 대체 대상)을 이수한 행만 센다. 인정 과목 하나는
 #   행 하나만, 행 하나는 인정 과목 하나만 채운다. counted_credits가 있으면 그 값을 센다.
 # 같은 pool_code의 영역은 한 결과로 합친다. 한 행이 묶음 안 여러 영역에 걸리면 한 번만,
-# 그중 가장 작은 학점으로 센다(보수적).
+# 그중 가장 작은 학점으로 센다(보수적). 묶음 안 영역의 기여는 자기 min_credits까지만
+# 인정하고, pool_overflow 영역만 초과분을 묶음에 넣는다(예: 필수교양은 1까지, 균형교양은 초과 인정).
 COUNT_CLASSIFICATION = "classification"
 COUNT_COURSE_LIST = "course_list"
+
+# 영역 학점 합계는 비교 전에 소수 둘째 자리로 반올림한다(Numeric counted_credits의 float 오차).
+CREDIT_DECIMALS = 2
+
+# 제외 과목이 있는 영역에 매칭 실패·모호 행이 들어갔을 때의 안내.
+UNMATCHED_EXCLUDE_WARNING = (
+    "'{label}' 영역에는 인정하지 않는 과목이 있지만, 과목 데이터와 매칭하지 못한 과목은 "
+    "제외 여부를 확인할 수 없어 이수구분만으로 셌습니다. 확인하세요."
+)
 
 # allowed_course_credits(예: 균형교양 3·4학점)가 있는 영역을 판정했을 때 남기는 안내.
 # 실기·e러닝 등 제외 대상은 PDF로 구분할 수 없어 자동 제외하지 않는다(#53 결정).
@@ -293,7 +303,8 @@ def _category_contributions(category: Mapping, recognized: _Recognized) -> dict[
             position: row.credits
             for position, row in enumerate(rows)
             if row.classification in accepted
-            and row.course_id not in excluded
+            # 원래 과목이나 verified 대체 대상 중 하나라도 제외 과목이면 세지 않는다.
+            and excluded.isdisjoint(row.candidates)
             and _credits_allowed(row.credits, allowed)
         }
     include = {
@@ -352,11 +363,30 @@ def _evaluate_categories(
                 )
             )
             continue
-        counted: dict[int, float] = {}
-        for member in members:
-            for position, credits in _category_contributions(member, recognized).items():
-                counted[position] = min(counted.get(position, credits), credits)
-        earned = sum(counted.values())
+        # 행마다 한 영역에만 넣는다(여러 영역에 걸리면 가장 작은 학점의 영역, 같으면 앞 영역).
+        owner: dict[int, tuple[int, float]] = {}  # 행 위치 -> (영역 순번, 학점)
+        for slot, member in enumerate(members):
+            contributions = _category_contributions(member, recognized)
+            for position, credits in contributions.items():
+                if position not in owner or credits < owner[position][1]:
+                    owner[position] = (slot, credits)
+            exclude_ids = member.get("exclude_course_ids")
+            if exclude_ids and any(
+                recognized.credit_rows[position].course_id is None for position in contributions
+            ):
+                warning = UNMATCHED_EXCLUDE_WARNING.format(label=label)
+                if warning not in warnings:
+                    warnings.append(warning)
+        member_sums = [0.0] * len(members)
+        for slot, credits in owner.values():
+            member_sums[slot] += credits
+        if pool:
+            # 묶음에서는 pool_overflow가 아닌 영역의 기여를 자기 min_credits로 제한한다.
+            member_sums = [
+                total if member.get("pool_overflow") else min(total, member["min_credits"])
+                for member, total in zip(members, member_sums, strict=True)
+            ]
+        earned = round(sum(member_sums), CREDIT_DECIMALS)
         if any(member.get("allowed_course_credits") for member in members):
             if ALLOWED_CREDITS_WARNING not in warnings:
                 warnings.append(ALLOWED_CREDITS_WARNING)
@@ -366,7 +396,7 @@ def _evaluate_categories(
                 label=label,
                 required=required,
                 earned=earned,
-                remaining=max(required - earned, 0),
+                remaining=round(max(required - earned, 0), CREDIT_DECIMALS),
                 status=STATUS_MET if earned >= required else STATUS_UNMET,
             )
         )

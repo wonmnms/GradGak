@@ -169,7 +169,7 @@ export function buildMockEvaluation(request: EvaluateRequest): EvaluationResult 
     program_results: programResults,
     unmatched_courses: unmatched,
     excluded_courses: excluded,
-    pending_data: ['program_credit_mappings_and_category_course_lists'],
+    pending_data: ['engineering:engineering_subject'],
     warnings: ['규칙 데이터가 미완성이라 최종 충족으로 판정할 수 없습니다. (가상 응답)'],
   };
 }

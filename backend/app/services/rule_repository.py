@@ -134,6 +134,7 @@ def get_rule_bundle(session, admission_year, program, sub_major):
                         "allowed_course_credits": row.allowed_course_credits,
                         "pool_code": row.pool_code,
                         "pool_label": row.pool_label,
+                        "pool_overflow": row.pool_overflow,
                         "include_courses": [
                             {
                                 "course_id": link.course_id,
@@ -155,6 +156,9 @@ def get_rule_bundle(session, admission_year, program, sub_major):
                 "course_groups": program_groups,
             }
         )
+        if not categories:
+            # 영역 규칙이 하나도 없으면 학점 요건 데이터가 빠진 것이므로 완성으로 보지 않는다.
+            pending_data.append(f"{selected_program}:categories")
         pending_data.extend(
             f"{selected_program}:{category['code']}"
             for category in program_results[-1]["categories"]
