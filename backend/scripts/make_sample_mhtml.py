@@ -244,6 +244,120 @@ def _in_progress_ai() -> dict:
     return b.semesters
 
 
+def _through_year2(*, with_retake: bool = False, seminar: bool = False) -> _Builder:
+    """2학년 2학기(2025-2)까지의 이수. 1·2학년 공통 이수에 2학년 2학기 전선 4과목과 교선 2를 더한다.
+
+    seminar가 True면 2024-2에 1학점 소프트웨어입문세미나를 P로 이수한다.
+    """
+    b = _first_two_years(_Builder(), with_retake=with_retake)
+    if seminar:
+        b.course((2024, "2"), "소프트웨어입문세미나", "전선", grade="P")
+    (
+        b.course((2025, "2"), "고급프로그래밍", "전선")
+        .course((2025, "2"), "객체지향프로그래밍", "전선")
+        .course((2025, "2"), "웹프로그래밍", "전선")
+        .course((2025, "2"), "리눅스활용실습", "전선")
+        .liberal((2025, "2"), 2)
+    )
+    return b
+
+
+def _year2_done() -> dict:
+    """2학년 2학기까지 마친 소프트웨어전공 학생(4학기, 약 72학점). 대부분 영역이 미충족이다."""
+    return _through_year2().semesters
+
+
+def _year3_done() -> dict:
+    """3학년 2학기까지 마친 소프트웨어전공 학생(6학기, 105학점). 설계 일부, 총학점 미달."""
+    b = _through_year2()
+    (
+        b.course((2026, "1"), "알고리즘", "전선")
+        .course((2026, "1"), "시스템소프트웨어", "전선")
+        .course((2026, "1"), "데이터베이스", "전선")
+        .liberal((2026, "1"), 2)
+    )
+    (
+        b.course((2026, "2"), "운영체제", "전선")
+        .course((2026, "2"), "컴퓨터구조", "전선")
+        .course((2026, "2"), "컴퓨터네트워크", "전선")
+        .course((2026, "2"), "오픈소스소프트웨어개발", "전선")
+        .liberal((2026, "2"), 2)
+    )
+    return b.semesters
+
+
+def _year4_sem1_ai() -> dict:
+    """4학년 1학기까지 마치고 8학기(2027-2)를 수강 중인 인공지능전공 학생.
+
+    7학기까지는 총학점(121)과 설계(11)가 모자라 미충족이고, 2027-2 수강 예정 과목(성적 빈 칸)을
+    넣으면 총학점·설계·일반 전공이 모두 충족된다. 세부전공필수(5과목 중 3)는 7학기까지 4과목을
+    이수해 이미 충족하고, 캡스톤설계1도 2027-1에 이수했다.
+    """
+    b = _Builder()
+    _first_two_years(b)
+    (
+        b.course((2025, "2"), "고급프로그래밍", "전선")
+        .course((2025, "2"), "객체지향프로그래밍", "전선")
+        .course((2025, "2"), "웹프로그래밍", "전선")
+        .course((2025, "2"), "인공지능", "전선")
+        .liberal((2025, "2"), 2)
+    )
+    (
+        b.course((2026, "1"), "알고리즘", "전선")
+        .course((2026, "1"), "빅데이터처리및응용", "전선")
+        .course((2026, "1"), "시스템소프트웨어", "전선")
+        .course((2026, "1"), "데이터베이스", "전선")
+        .liberal((2026, "1"), 1)
+    )
+    (
+        b.course((2026, "2"), "컴퓨터비전", "전선")
+        .course((2026, "2"), "운영체제", "전선")
+        .course((2026, "2"), "컴퓨터네트워크", "전선")
+        .course((2026, "2"), "컴퓨터구조", "전선")
+        .liberal((2026, "2"), 1)
+    )
+    (
+        b.course((2027, "1"), "기계학습", "전선")
+        .course((2027, "1"), "오픈소스소프트웨어개발", "전선")
+        .course((2027, "1"), "산학협력캡스톤설계1", "전선")
+        .course((2027, "1"), "데이터통신", "전선")
+        .liberal((2027, "1"), 2)
+    )
+    current = (2027, "2")
+    (
+        b.course(current, "컴파일러", "전선", grade="")
+        .course(current, "딥러닝실습", "전선", grade="")
+        .course(current, "소프트웨어공학", "전선", grade="")
+        .course(current, "컴퓨터그래픽스", "전선", grade="")
+        .liberal(current, 2, graded=False)
+    )
+    return b.semesters
+
+
+def _year3_retake_f() -> dict:
+    """3학년 2학기까지 마친 소프트웨어전공 학생. 재수강·F·P 표기가 모두 나온다.
+
+    자료구조는 원 성적이 C+(삭제)이고 2026-1에 재수강(B+)했다. 알고리즘은 2026-1에 F를 받고
+    다시 듣지 않았다. 소프트웨어입문세미나(1학점)는 P다.
+    """
+    b = _through_year2(with_retake=True, seminar=True)
+    (
+        b.course((2026, "1"), "자료구조", "전선", grade="B+", retake=True, section=2)
+        .course((2026, "1"), "알고리즘", "전선", grade="F")
+        .course((2026, "1"), "시스템소프트웨어", "전선")
+        .course((2026, "1"), "데이터베이스", "전선")
+        .liberal((2026, "1"), 1)
+    )
+    (
+        b.course((2026, "2"), "운영체제", "전선")
+        .course((2026, "2"), "컴퓨터구조", "전선")
+        .course((2026, "2"), "컴퓨터네트워크", "전선")
+        .course((2026, "2"), "오픈소스소프트웨어개발", "전선")
+        .liberal((2026, "2"), 2)
+    )
+    return b.semesters
+
+
 PERSONAS = (
     Persona("sample_met_engineering_software.mhtml", "홍길동", "2024000001", "공학", _graduating()),
     Persona(
@@ -261,6 +375,10 @@ PERSONAS = (
         _graduating(major_short=True),
     ),
     Persona("sample_in_progress_ai.mhtml", "박가상", "2024000004", "공학", _in_progress_ai()),
+    Persona("sample_year2_done_software.mhtml", "최가상", "2024000005", "공학", _year2_done()),
+    Persona("sample_year3_done_software.mhtml", "정가상", "2024000006", "공학", _year3_done()),
+    Persona("sample_year4_sem1_ai.mhtml", "한가상", "2024000007", "공학", _year4_sem1_ai()),
+    Persona("sample_year3_retake_f.mhtml", "오가상", "2024000008", "공학", _year3_retake_f()),
 )
 
 # ---------------------------------------------------------------- HTML / MHTML
