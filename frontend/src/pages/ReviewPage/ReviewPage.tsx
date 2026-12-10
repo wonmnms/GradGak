@@ -248,9 +248,9 @@ export default function ReviewPage() {
     <div className={styles.page}>
       <p className={styles.eyebrow}>STEP 02 / 이수과목 검수</p>
       <h1>이수내역 검수·수정</h1>
-      <p className={styles.muted}>
-        파일에서 추출한 이수과목을 확인해 주세요. 잘못 인식된 과목은 수정하거나 직접 추가할 수
-        있습니다.
+      <p className={styles.lead}>
+        먼저 졸업요건 확인 정보를 고르고, 파일에서 읽은 과목이 맞는지 확인해 주세요. 잘못 읽은
+        과목은 고치거나 직접 추가할 수 있습니다.
       </p>
       {transcript.parse_warnings.length > 0 && (
         <section className={styles.warnings} aria-label="파싱 경고" role="status">
@@ -267,10 +267,86 @@ export default function ReviewPage() {
           </p>
         </section>
       )}
+      <section
+        className={styles.card + ' ' + styles.inputsCard}
+        aria-labelledby="requirement-heading"
+      >
+        <h2 id="requirement-heading">1. 졸업요건 확인 정보</h2>
+        <p className={styles.muted}>성적 파일에 없는 정보라 직접 골라야 합니다.</p>
+        <div className={styles.editor}>
+          <label>
+            입학년도
+            <select
+              value={draft.admissionYear ?? ''}
+              onChange={(e) =>
+                setDraftField('admissionYear', e.target.value ? Number(e.target.value) : null)
+              }
+            >
+              <option value="">선택하세요</option>
+              {yearOptions.map((year) => (
+                <option key={year} value={year}>
+                  {year}학번
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            프로그램
+            <select
+              value={draft.program}
+              onChange={(e) => setDraftField('program', parseProgram(e.target.value) ?? '')}
+            >
+              <option value="">선택하세요</option>
+              <option value="engineering">공학</option>
+              <option value="general">일반</option>
+            </select>
+          </label>
+          <label>
+            세부전공
+            <select
+              value={draft.subMajor}
+              onChange={(e) => setDraftField('subMajor', parseSubMajor(e.target.value) ?? '')}
+            >
+              <option value="">선택하세요</option>
+              <option value="software">소프트웨어전공</option>
+              <option value="ai">인공지능전공</option>
+            </select>
+          </label>
+          <label>
+            졸업논문(작품) '가' 판정
+            <select
+              value={booleanValue(draft.thesisPassed)}
+              onChange={(e) => setDraftField('thesisPassed', parseBoolean(e.target.value))}
+            >
+              <option value="">선택하세요</option>
+              <option value="true">받음</option>
+              <option value="false">받지 않음</option>
+            </select>
+          </label>
+          <label>
+            TOPCIT 응시 여부
+            <select
+              value={booleanValue(draft.topcitTaken)}
+              onChange={(e) => setDraftField('topcitTaken', parseBoolean(e.target.value))}
+            >
+              <option value="">선택하세요</option>
+              <option value="true">응시함</option>
+              <option value="false">응시하지 않음</option>
+            </select>
+          </label>
+        </div>
+        <p className={styles.hint}>
+          {transcript.admission_year === null
+            ? '파일에서 입학년도를 읽지 못했습니다. 직접 선택해 주세요. '
+            : ''}
+          입학 시 기본값은 공학프로그램이며, 공학을 선택하면 공학·일반 요건을 함께 판정합니다.
+          {unsupportedYear && ' 현재는 2024학번 졸업요건만 판정할 수 있습니다.'}
+        </p>
+      </section>
       <section className={styles.card} aria-labelledby="course-heading">
         <div className={styles.header}>
           <div>
-            <h2 id="course-heading">이수과목 목록</h2>
+            <h2 id="course-heading">2. 이수과목 확인</h2>
             <p className={styles.muted}>
               {courses.length}과목 · 합계 {totalCredits}학점 (취득 인정 학점이 아닌 단순 합계)
               {plannedCount > 0 && ` · 수강 예정 ${plannedCount}과목`}
@@ -360,7 +436,7 @@ export default function ReviewPage() {
           {plannedMode && (
             <p className={styles.hint}>
               {suggestionScope === null
-                ? '아래 졸업요건 확인 정보에서 입학년도·프로그램·세부전공을 고르면 과목명 자동완성을 쓸 수 있습니다. 과목명·학점은 직접 입력해도 됩니다.'
+                ? '위쪽 졸업요건 확인 정보에서 입학년도·프로그램·세부전공을 고르면 과목명 자동완성을 쓸 수 있습니다. 과목명·학점은 직접 입력해도 됩니다.'
                 : suggestions.status === 'loading'
                   ? '과목 목록을 불러오는 중입니다…'
                   : suggestions.status === 'error'
@@ -488,92 +564,22 @@ export default function ReviewPage() {
           </form>
         </section>
       )}
-      <section className={styles.card} aria-labelledby="requirement-heading">
-        <h2 id="requirement-heading">졸업요건 확인 정보</h2>
-        <p className={styles.muted}>성적 파일에 없는 정보를 직접 선택해 주세요.</p>
-        <div className={styles.editor}>
-          <label>
-            입학년도
-            <select
-              value={draft.admissionYear ?? ''}
-              onChange={(e) =>
-                setDraftField('admissionYear', e.target.value ? Number(e.target.value) : null)
-              }
-            >
-              <option value="">선택하세요</option>
-              {yearOptions.map((year) => (
-                <option key={year} value={year}>
-                  {year}학번
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            프로그램
-            <select
-              value={draft.program}
-              onChange={(e) => setDraftField('program', parseProgram(e.target.value) ?? '')}
-            >
-              <option value="">선택하세요</option>
-              <option value="engineering">공학</option>
-              <option value="general">일반</option>
-            </select>
-          </label>
-          <label>
-            세부전공
-            <select
-              value={draft.subMajor}
-              onChange={(e) => setDraftField('subMajor', parseSubMajor(e.target.value) ?? '')}
-            >
-              <option value="">선택하세요</option>
-              <option value="software">소프트웨어전공</option>
-              <option value="ai">인공지능전공</option>
-            </select>
-          </label>
-          <label>
-            졸업논문(작품) '가' 판정
-            <select
-              value={booleanValue(draft.thesisPassed)}
-              onChange={(e) => setDraftField('thesisPassed', parseBoolean(e.target.value))}
-            >
-              <option value="">선택하세요</option>
-              <option value="true">받음</option>
-              <option value="false">받지 않음</option>
-            </select>
-          </label>
-          <label>
-            TOPCIT 응시 여부
-            <select
-              value={booleanValue(draft.topcitTaken)}
-              onChange={(e) => setDraftField('topcitTaken', parseBoolean(e.target.value))}
-            >
-              <option value="">선택하세요</option>
-              <option value="true">응시함</option>
-              <option value="false">응시하지 않음</option>
-            </select>
-          </label>
-        </div>
-        <p className={styles.hint}>
-          {transcript.admission_year === null
-            ? '파일에서 입학년도를 읽지 못했습니다. 직접 선택해 주세요. '
-            : ''}
-          입학 시 기본값은 공학프로그램이며, 공학을 선택하면 공학·일반 요건을 함께 판정합니다.
-          {unsupportedYear && ' 현재는 2024학번 졸업요건만 판정할 수 있습니다.'}
-        </p>
-      </section>
-      <div className={styles.footer}>
+      <div className={styles.back}>
         <Button variant="secondary" onClick={() => navigate('/upload')}>
           ← 다시 업로드
         </Button>
+      </div>
+      {/* 긴 과목 목록을 내려가도 판정 버튼이 보이도록 화면 아래에 붙여 둔다 */}
+      <div className={styles.actionBar}>
         <div className={styles.next}>
-          <p className={styles.muted} aria-live="polite">
+          <p className={request ? styles.ready : styles.missing} aria-live="polite">
             {evaluating
               ? hasPlannedCourses(courses)
                 ? '현재 상태와 수강 예정 과목 반영 결과를 판정하고 있습니다…'
                 : '졸업요건을 판정하고 있습니다…'
               : request
-                ? '입력값이 준비되었습니다. 판정 후에도 이 화면으로 돌아와 수정할 수 있습니다.'
-                : `다음 항목을 입력해 주세요: ${missing.join(', ')}`}
+                ? '✓ 입력이 준비되었습니다. 판정 후에도 돌아와 고칠 수 있습니다.'
+                : `! 아직 고르지 않은 항목: ${missing.join(', ')}`}
           </p>
           <Button onClick={evaluate} disabled={!request || evaluating}>
             {evaluating ? '판정 중…' : '졸업요건 판정하기 →'}
