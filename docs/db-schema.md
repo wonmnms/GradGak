@@ -50,7 +50,9 @@ sub_major는 software/ai를 사용하여 기존 API 명세의 공통 값과 맞�
 parent_category_id는 수학·과학과 기초교양, 설계와 공학주제의 포함 관계를 저장한다.
 시드와 조회 코드는 같은 졸업요건 범위 내의 부모만 허용한다.
 미확인 과목 학점은 null을 유지한다. 0으로 바꾸거나 학점 충족으로 처리하지 않는다.
-현재 반환하는 `data_complete`는 false이며 미완성 목록이 `pending_data`에 있다.
+`pending_data`는 판정할 수 없는 영역(판정 방식 NULL, 또는 include 과목이 없는 `course_list`)에서
+파생하며 `프로그램:영역코드` 형식이다. `data_complete`는 `pending_data`가 비어 있을 때만 true다.
+영역 판정 방식 외의 데이터 미완성(제외 과목 목록 누락 등)은 여기에 드러나지 않으므로
 조회 성공을 최종 졸업 판정 가능 상태로 해석하지 않는다.
 
 공식 자료 출처와 검증 범위는 [데이터 검증 기록](data-verification.md),
@@ -62,6 +64,32 @@ parent_category_id는 수학·과학과 기초교양, 설계와 공학주제의 
 캡스톤 택1 그룹은 공학프로그램 졸업요건에만 연결한다. 일반프로그램의 캡스톤설계 심사는
 공통 비학점 요건 thesis로 다루며, 근거는 일반 졸업요건의 requirement_sources(이수내규)에 남긴다.
 상세는 [데이터 검증 기록](data-verification.md)의 「캡스톤 적용 범위 재검토」 절을 따른다.
+
+## 영역별 판정 방식
+
+영역 판정 규칙은 데이터로 두고 판정 엔진(`services/evaluation.py`)은 규칙 묶음만 읽는다. 결과 형식은 [API 명세](api-spec.md)의 `categories`를 따른다.
+
+`requirement_categories`
+
+| 컬럼 | 설명 |
+| --- | --- |
+| `label` | 화면 표시 이름(한국어). NULL이면 `category` 코드를 쓴다 |
+| `count_method` | `classification`(이수구분 합산) \| `course_list`(인정 과목 목록). NULL이면 판정 방식 미정 → 보류 |
+| `classifications` | JSON 문자열 목록. `classification`에서 학점을 세는 KLAS 이수구분 값(앞뒤 공백 제거 후 비교) |
+| `allowed_course_credits` | JSON 숫자 목록. 설정되면 학점이 목록에 있는 과목만 센다(예: 균형교양 `[3, 4]`) |
+| `pool_code`, `pool_label` | 같은 졸업요건에서 `pool_code`가 같은 영역은 결과 하나로 합친다. 요구 학점은 구성 영역 `min_credits` 합계, 한 행은 묶음 안에서 한 번만 센다. 구성 영역의 `pool_label`은 같아야 한다 |
+
+`requirement_category_courses`
+
+| 컬럼 | 설명 |
+| --- | --- |
+| `relation` | `include`(기본): `course_list`의 인정 과목. `exclude`: `classification`에서 이수구분이 맞아도 세지 않는 과목 |
+| `counted_credits` | 이 과목이 이 영역에 기여하는 학점(예: 3학점 과목의 설계 1학점). NULL이면 과목의 판정 학점 |
+
+- `classification`: 인정 행 중 이수구분이 목록에 있고, 학점 조건을 통과하고, `exclude` 과목이 아닌 행의 학점 합. 매칭 실패 행은 이수구분만 맞으면 센다(제외 목록 확인 불가).
+- `course_list`: `include` 과목(또는 verified 대체 대상)을 이수한 행의 학점 합. 인정 과목 하나는 행 하나만 채운다. `include` 행이 없으면 보류.
+- 하위 영역(`parent_category_id`)은 자기 방식으로 따로 판정하고 부모에 더하지 않는다.
+- 두 relation의 과목 모두 과목 카탈로그 스냅샷에 포함되어 매칭된다.
 
 ## 과목번호
 

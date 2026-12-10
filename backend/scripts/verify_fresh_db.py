@@ -61,7 +61,9 @@ def main():
             for program in ("engineering", "general"):
                 for sub_major in ("software", "ai"):
                     bundle = get_rule_bundle(session, 2024, program, sub_major)
-                    assert bundle["data_complete"] is False
+                    # 공학 영역(수리와자연·공학주제·설계)은 인정 과목 목록이 없어 보류다.
+                    assert bundle["data_complete"] is (program == "general")
+                    assert bundle["data_complete"] is not bool(bundle["pending_data"])
             print("Fresh migrations, repeatable seeds and all 4 rule lookups passed.")
             print(after)
     finally:

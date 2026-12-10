@@ -578,3 +578,416 @@ def test_original_and_equivalent_both_kept_warns():
 def test_missing_program_input_is_rejected():
     with pytest.raises(ValueError, match="missing programs"):
         evaluate_by_program(make_bundle("engineering", "ai"), {"general": []}, True, True)
+
+
+# --- 영역별 학점 판정 (#53) ----------------------------------------------------
+# 이수구분은 KLAS 표기(교필·교선·전필·전선)를 쓴다. 과목 id·학점·영역 값은 모두 가상이다.
+
+
+def _category(code, min_credits, method=None, **extra):
+    row = {
+        "code": code,
+        "label": extra.pop("label", None),
+        "min_credits": min_credits,
+        "parent_code": extra.pop("parent_code", None),
+        "note": None,
+        "count_method": method,
+        "classifications": None,
+        "allowed_course_credits": None,
+        "pool_code": None,
+        "pool_label": None,
+        "include_courses": [],
+        "exclude_course_ids": [],
+    }
+    row.update(extra)
+    return row
+
+
+def _include(*specs):
+    """specs: course_id 또는 (course_id, counted_credits)"""
+    return [
+        {"course_id": spec, "counted_credits": None}
+        if isinstance(spec, int)
+        else {"course_id": spec[0], "counted_credits": spec[1]}
+        for spec in specs
+    ]
+
+
+def _general_education_pool():
+    pool = {"pool_code": "general_education", "pool_label": "가상교양"}
+    return [
+        _category("required_general", 1, "classification", classifications=["교필"], **pool),
+        _category(
+            "balanced_general",
+            30,
+            "classification",
+            classifications=["교선"],
+            allowed_course_credits=[3, 4],
+            **pool,
+        ),
+    ]
+
+
+def category_bundle(categories, data_complete=True, program="general"):
+    bundle = make_bundle(program, "software", data_complete=data_complete)
+    for item in bundle["program_results"]:
+        item["categories"] = categories
+    return bundle
+
+
+def classified(*specs):
+    """specs: (course_id, credits, grade, 이수구분[, is_retake[, 대체 대상 id 목록]])"""
+    result = []
+    for index, spec in enumerate(specs):
+        course_id, credits, grade, category, *rest = spec
+        result.append(
+            EvaluationCourse(
+                index=index,
+                course_id=course_id,
+                name=f"가상영역과목{index}",
+                credits=credits,
+                grade=grade,
+                category=category,
+                is_retake=rest[0] if rest else False,
+                equivalent_course_ids=rest[1] if len(rest) > 1 else [],
+            )
+        )
+    return result
+
+
+def categories_of(result, program=0):
+    return {row.id: row for row in result.program_results[program].categories}
+
+
+def test_classification_sums_matching_categories_only():
+    bundle = category_bundle(
+        [
+            _category(
+                "major", 6, "classification", label="가상전공", classifications=["전필", "전선"]
+            )
+        ]
+    )
+    completed = classified((90, 3, "A0", "전필"), (91, 3, "B0", " 전선 "), (92, 3, "A0", "교선"))
+    major = categories_of(evaluate(bundle, completed, True, True))["major"]
+    assert (major.label, major.required, major.earned, major.remaining, major.status) == (
+        "가상전공",
+        6,
+        6,
+        0,
+        STATUS_MET,
+    )
+    assert major.reason is None
+
+
+def test_category_label_falls_back_to_code():
+    bundle = category_bundle([_category("major", 6, "classification", classifications=["전필"])])
+    major = categories_of(evaluate(bundle, [], True, True))["major"]
+    assert major.label == "major"
+    assert (major.earned, major.remaining, major.status) == (0, 6, STATUS_UNMET)
+
+
+def test_allowed_course_credits_filters_and_warns():
+    bundle = category_bundle(
+        [
+            _category(
+                "balanced_general",
+                9,
+                "classification",
+                classifications=["교선"],
+                allowed_course_credits=[3, 4],
+            )
+        ]
+    )
+    completed = classified(
+        (90, 3, "A0", "교선"), (91, 2, "A0", "교선"), (92, 4, "B+", "교선"), (93, 1, "P", "교선")
+    )
+    result = evaluate(bundle, completed, True, True)
+    balanced = categories_of(result)["balanced_general"]
+    assert (balanced.earned, balanced.remaining, balanced.status) == (7, 2, STATUS_UNMET)
+    assert result.warnings.count(evaluation.ALLOWED_CREDITS_WARNING) == 1
+
+
+def test_no_allowed_credits_warning_without_credit_condition():
+    bundle = category_bundle([_category("major", 3, "classification", classifications=["전필"])])
+    result = evaluate(bundle, classified((90, 3, "A0", "전필")), True, True)
+    assert evaluation.ALLOWED_CREDITS_WARNING not in result.warnings
+
+
+def test_classification_exclude_rows_are_not_counted():
+    bundle = category_bundle(
+        [
+            _category(
+                "major",
+                9,
+                "classification",
+                classifications=["전필", "전선"],
+                exclude_course_ids=[91],
+            )
+        ]
+    )
+    completed = [
+        *classified((90, 3, "A0", "전필"), (91, 3, "A0", "전필")),
+        # 매칭 실패 행은 제외 목록을 확인할 수 없으니 이수구분만 맞으면 센다.
+        EvaluationCourse(
+            index=2, course_id=None, name="가상미매칭", credits=3, grade="A0", category="전선"
+        ),
+    ]
+    result = evaluate(bundle, completed, True, True)
+    major = categories_of(result)["major"]
+    assert (major.earned, major.status) == (6, STATUS_UNMET)
+    assert result.program_results[0].total.earned == 9
+    assert [n.index for n in result.unmatched_courses] == [2]
+
+
+def test_course_list_uses_counted_credits_and_ignores_other_courses():
+    bundle = category_bundle(
+        [_category("engineering_design", 4, "course_list", include_courses=_include((100, 1), 101))]
+    )
+    completed = classified((100, 3, "A0", "전필"), (101, 3, "A0", "전선"), (102, 3, "A0", "전선"))
+    design = categories_of(evaluate(bundle, completed, True, True))["engineering_design"]
+    assert (design.earned, design.remaining, design.status) == (4, 0, STATUS_MET)
+
+
+def test_course_list_counts_equivalent_course_once():
+    bundle = category_bundle(
+        [_category("engineering_subject", 6, "course_list", include_courses=_include(100))]
+    )
+    # 옛 과목 90이 verified 관계로 100을 대신한다.
+    old_only = classified((90, 3, "A0", "전선", False, [100]))
+    subject = categories_of(evaluate(bundle, old_only, True, True))["engineering_subject"]
+    assert subject.earned == 3
+    # 100과 옛 과목을 둘 다 이수해도 인정 과목 100은 한 번만 채운다.
+    both = classified((100, 3, "A0", "전선"), (90, 3, "A0", "전선", False, [100]))
+    subject = categories_of(evaluate(bundle, both, True, True))["engineering_subject"]
+    assert (subject.earned, subject.status) == (3, STATUS_UNMET)
+
+
+def test_course_list_equivalent_row_fills_only_one_listed_course():
+    bundle = category_bundle(
+        [_category("engineering_subject", 6, "course_list", include_courses=_include(100, 101))]
+    )
+    completed = classified((90, 3, "A0", "전선", False, [100, 101]))
+    subject = categories_of(evaluate(bundle, completed, True, True))["engineering_subject"]
+    assert subject.earned == 3
+
+
+def test_course_list_ignores_unmatched_rows():
+    bundle = category_bundle(
+        [_category("engineering_subject", 3, "course_list", include_courses=_include(100))]
+    )
+    completed = [
+        EvaluationCourse(
+            index=0, course_id=None, name="가상미매칭", credits=3, grade="A0", category="전선"
+        )
+    ]
+    subject = categories_of(evaluate(bundle, completed, True, True))["engineering_subject"]
+    assert (subject.earned, subject.status) == (0, STATUS_UNMET)
+
+
+@pytest.mark.parametrize(
+    ("specs", "earned", "status"),
+    [
+        # 교필 1 + 교선 3학점 10과목
+        ([(80, 1, "P", "교필")] + [(90 + i, 3, "A0", "교선") for i in range(10)], 31, STATUS_MET),
+        # 필수교양 없이 균형교양만으로 31 (3학점 9과목 + 4학점 1과목)
+        ([(90 + i, 3, "A0", "교선") for i in range(9)] + [(99, 4, "B0", "교선")], 31, STATUS_MET),
+        # 교선 30학점만으로는 31에 1학점 부족
+        ([(90 + i, 3, "A0", "교선") for i in range(10)], 30, STATUS_UNMET),
+        # 교선 2학점 과목은 학점 조건 때문에 세지 않는다
+        (
+            [(90 + i, 3, "A0", "교선") for i in range(10)] + [(99, 2, "A0", "교선")],
+            30,
+            STATUS_UNMET,
+        ),
+    ],
+)
+def test_general_education_pool_is_one_result(specs, earned, status):
+    bundle = category_bundle(_general_education_pool())
+    result = evaluate(bundle, classified(*specs), True, True)
+    rows = categories_of(result)
+    assert set(rows) == {"general_education"}
+    pool = rows["general_education"]
+    assert (pool.label, pool.required, pool.earned, pool.status) == (
+        "가상교양",
+        31,
+        earned,
+        status,
+    )
+    assert pool.remaining == 31 - earned
+    assert evaluation.ALLOWED_CREDITS_WARNING in result.warnings
+
+
+def test_pool_counts_a_row_once_with_smaller_credits():
+    pool = {"pool_code": "virtual_pool", "pool_label": "가상묶음"}
+    bundle = category_bundle(
+        [
+            _category("a", 2, "classification", classifications=["전선"], **pool),
+            _category("b", 2, "course_list", include_courses=_include((100, 1)), **pool),
+        ]
+    )
+    result = evaluate(bundle, classified((100, 3, "A0", "전선")), True, True)
+    assert categories_of(result)["virtual_pool"].earned == 1
+
+
+def test_pool_is_pending_if_any_member_cannot_be_evaluated():
+    pool = {"pool_code": "virtual_pool", "pool_label": "가상묶음"}
+    bundle = category_bundle(
+        [
+            _category("a", 2, "classification", classifications=["전선"], **pool),
+            _category("b", 2, "course_list", **pool),
+        ]
+    )
+    pooled = categories_of(evaluate(bundle, classified((90, 9, "A0", "전선")), True, True))
+    assert set(pooled) == {"virtual_pool"}
+    row = pooled["virtual_pool"]
+    assert (row.status, row.required, row.earned, row.remaining) == (STATUS_PENDING, 4, None, None)
+    assert row.reason == evaluation.PENDING_CATEGORY_REASON
+
+
+def test_pool_members_must_share_label():
+    bundle = category_bundle(
+        [
+            _category("a", 1, "classification", classifications=["교필"], pool_code="p"),
+            _category(
+                "b", 1, "classification", classifications=["교선"], pool_code="p", pool_label="X"
+            ),
+        ]
+    )
+    with pytest.raises(evaluation.InvalidRuleDataError):
+        evaluate(bundle, [], True, True)
+
+
+def test_child_categories_are_separate_results():
+    bundle = category_bundle(
+        [
+            _category(
+                "basic_math_science", 9, "course_list", include_courses=_include(100, 101, 102)
+            ),
+            _category(
+                "basic_math",
+                6,
+                "course_list",
+                parent_code="basic_math_science",
+                include_courses=_include(100, 101),
+            ),
+            _category(
+                "basic_science",
+                3,
+                "course_list",
+                parent_code="basic_math_science",
+                include_courses=_include(102),
+            ),
+        ]
+    )
+    completed = classified((100, 3, "A0", "교선"), (102, 3, "A0", "교선"))
+    rows = categories_of(evaluate(bundle, completed, True, True))
+    assert [(r.id, r.earned, r.status) for r in rows.values()] == [
+        ("basic_math_science", 6, STATUS_UNMET),
+        ("basic_math", 3, STATUS_UNMET),
+        ("basic_science", 3, STATUS_MET),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("category", "reason"),
+    [
+        (_category("virtual", 3), evaluation.PENDING_METHOD_REASON),
+        (_category("virtual", 3, "course_list"), evaluation.PENDING_CATEGORY_REASON),
+    ],
+)
+def test_category_without_data_stays_pending(category, reason):
+    # 총학점(TOTAL)은 채워서, 영역 보류가 프로그램·최종 결과를 보류로 만드는지 본다.
+    completed = classified((90, TOTAL, "A0", "전선"))
+    result = evaluate(category_bundle([category]), completed, True, True)
+    row = categories_of(result)["virtual"]
+    assert (row.status, row.required, row.earned, row.remaining) == (STATUS_PENDING, 3, None, None)
+    assert row.reason == reason
+    assert result.program_results[0].status == STATUS_PENDING
+    assert result.graduation_status == STATUS_PENDING
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        _category("virtual", 3, "unknown_method"),
+        _category("virtual", 3, "classification", classifications=[]),
+    ],
+)
+def test_invalid_category_method_is_rule_data_error(category):
+    with pytest.raises(evaluation.InvalidRuleDataError):
+        evaluate(category_bundle([category]), [], True, True)
+
+
+def test_category_pending_reason_drives_derived_pending_data():
+    assert evaluation.category_pending_reason(_category("a", 1)) is not None
+    assert evaluation.category_pending_reason(_category("a", 1, "course_list")) is not None
+    assert (
+        evaluation.category_pending_reason(
+            _category("a", 1, "course_list", include_courses=_include(1))
+        )
+        is None
+    )
+    assert (
+        evaluation.category_pending_reason(
+            _category("a", 1, "classification", classifications=["전필"])
+        )
+        is None
+    )
+
+
+def test_all_categories_met_makes_final_status_met():
+    categories = [
+        *_general_education_pool(),
+        _category("major", 6, "classification", classifications=["전필", "전선"]),
+    ]
+    bundle = category_bundle(categories)
+    for program in bundle["program_results"]:
+        program["total_credits"] = 37
+    completed = classified(
+        (80, 1, "P", "교필"),
+        *[(90 + i, 3, "A0", "교선") for i in range(10)],
+        (100, 3, "A0", "전필"),
+        (101, 3, "B0", "전선"),
+    )
+    result = evaluate(bundle, completed, True, True)
+    assert [row.status for row in result.program_results[0].categories] == [STATUS_MET] * 2
+    assert result.program_results[0].status == STATUS_MET
+    assert result.graduation_status == STATUS_MET
+    assert result.pending_data == []
+
+
+def test_category_unmet_makes_final_status_unmet():
+    bundle = category_bundle(
+        [_category("major", 60, "classification", classifications=["전필", "전선"])]
+    )
+    completed = classified(*[(90 + i, 3, "A0", "전필") for i in range(7)])
+    result = evaluate(bundle, completed, True, True)
+    assert result.program_results[0].total.status == STATUS_MET
+    assert result.graduation_status == STATUS_UNMET
+
+
+def test_categories_apply_grade_and_retake_rules():
+    bundle = category_bundle(
+        [_category("major", 9, "classification", classifications=["전필", "전선"])]
+    )
+    completed = classified(
+        (90, 3, "F", "전필"),
+        (91, 3, "C+(삭제)", "전필"),
+        (91, 3, "A0", "전필", True),
+        (92, 3, None, "전선"),
+        (93, 3, "NP", "전선"),
+        (94, 3, "P", "전선"),
+    )
+    major = categories_of(evaluate(bundle, completed, True, True))["major"]
+    assert (major.earned, major.remaining, major.status) == (6, 3, STATUS_UNMET)
+
+
+def test_categories_use_resolved_credits(monkeypatch):
+    # 1번 과목의 과목 데이터 학점은 3. CREDIT_SOURCE="min"이면 영역 학점도 3으로 센다.
+    monkeypatch.setattr(evaluation, "CREDIT_SOURCE", "min")
+    bundle = make_bundle("general", "ai", data_complete=True)
+    bundle["program_results"][0]["categories"] = [
+        _category("major", 3, "classification", classifications=["전필"])
+    ]
+    result = evaluate(bundle, classified((1, 4, "A0", "전필")), True, True)
+    assert categories_of(result)["major"].earned == 3

@@ -407,6 +407,82 @@ def test_duplicate_input_rows_are_excluded(client):
     assert body["warnings"] == [evaluation.PENDING_DATA_REASON]
 
 
+def _configure_general_categories(session):
+    """일반 범위의 가상 영역에 판정 방식을 넣는다: TEST는 교필·교선 묶음, TEST_GENERAL은 전선."""
+    general = (
+        session.query(GraduationRequirement)
+        .filter_by(admission_year=YEAR, program="general", sub_major="ai")
+        .one()
+    )
+    categories = {
+        row.category: row
+        for row in session.query(RequirementCategory).filter_by(
+            requirement_id=general.requirement_id
+        )
+    }
+    categories["TEST"].count_method = "classification"
+    categories["TEST"].classifications = ["교선"]
+    categories["TEST"].allowed_course_credits = [3]
+    categories["TEST"].pool_code = "virtual_pool"
+    categories["TEST"].pool_label = "가상교양"
+    categories["TEST_GENERAL"].label = "가상전공"
+    categories["TEST_GENERAL"].count_method = "classification"
+    categories["TEST_GENERAL"].classifications = ["전선"]
+    session.flush()
+
+
+def test_category_credits_are_evaluated_and_final_status_can_be_met(client):
+    session = app.dependency_overrides[get_db]()
+    _configure_general_categories(session)
+    courses = [
+        {**_course(AI_COURSES[0]), "category": "교선"},
+        _course(AI_COURSES[1]),
+    ]
+    body = client.post("/evaluate", json=_request("general", courses)).json()
+    assert body["pending_data"] == []
+    assert body["program_results"][0]["categories"] == [
+        {
+            "id": "virtual_pool",
+            "label": "가상교양",
+            "required": 3,
+            "earned": 3,
+            "remaining": 0,
+            "status": "met",
+            "reason": None,
+        },
+        {
+            "id": "TEST_GENERAL",
+            "label": "가상전공",
+            "required": 3,
+            "earned": 3,
+            "remaining": 0,
+            "status": "met",
+            "reason": None,
+        },
+    ]
+    assert body["graduation_status"] == "met"
+    assert body["warnings"] == [evaluation.ALLOWED_CREDITS_WARNING]
+
+
+def test_pending_data_is_derived_from_categories_without_data(client):
+    session = app.dependency_overrides[get_db]()
+    _configure_general_categories(session)
+    body = client.post("/evaluate", json=_request("engineering")).json()
+    # 일반 범위는 판정할 수 있고, 공학 범위의 TEST는 판정 방식이 없어 보류다.
+    assert body["pending_data"] == ["engineering:TEST"]
+    engineering, general = body["program_results"]
+    assert engineering["categories"][0]["status"] == "pending"
+    assert engineering["categories"][0]["reason"] == evaluation.PENDING_METHOD_REASON
+    assert [row["status"] for row in general["categories"]] == ["unmet", "unmet"]
+    assert body["graduation_status"] == "unmet"
+    assert evaluation.PENDING_DATA_REASON in body["warnings"]
+
+
+def test_default_fixture_categories_are_pending(client):
+    body = client.post("/evaluate", json=_request("engineering")).json()
+    assert body["pending_data"] == ["engineering:TEST", "general:TEST", "general:TEST_GENERAL"]
+
+
 def test_catalog_defect_is_500_invalid_rule_data(client, monkeypatch):
     secret = "내부 과목 ID 123"
 

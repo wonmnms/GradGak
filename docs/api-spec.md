@@ -177,7 +177,8 @@ F·NP 성적, 빈 성적, 재수강 행과 `(삭제)` 성적 행을 모두 보�
       "status": "unmet",
       "total": { "required": 130, "earned": 98, "remaining": 32, "status": "unmet" },
       "categories": [
-        { "id": "major_required", "label": "전공필수", "required": 18, "earned": 12, "remaining": 6, "status": "unmet" }
+        { "id": "general_education", "label": "교양", "required": 31, "earned": 24, "remaining": 7, "status": "unmet", "reason": null },
+        { "id": "engineering_subject", "label": "공학주제", "required": 60, "earned": null, "remaining": null, "status": "pending", "reason": "영역 인정 과목 목록이 아직 없어 판정을 보류합니다." }
       ],
       "course_groups": [],
       "missing_required_courses": [
@@ -192,8 +193,11 @@ F·NP 성적, 빈 성적, 재수강 행과 `(삭제)` 성적 행을 모두 보�
   "excluded_courses": [
     { "index": 3, "name": "(과목명)", "reason": "성적 'F'은(는) 학점·이수로 인정하지 않았습니다." }
   ],
-  "pending_data": ["program_credit_mappings_and_category_course_lists"],
-  "warnings": ["규칙 데이터가 미완성이라 최종 충족으로 판정할 수 없습니다."]
+  "pending_data": ["engineering:engineering_subject"],
+  "warnings": [
+    "균형교양 등 과목 학점 조건이 있는 영역은 과목 학점(예: 3·4학점)만 자동으로 확인했습니다. ...",
+    "규칙 데이터가 미완성이라 최종 충족으로 판정할 수 없습니다."
+  ]
 }
 ```
 
@@ -206,13 +210,13 @@ F·NP 성적, 빈 성적, 재수강 행과 `(삭제)` 성적 행을 모두 보�
 | `program_results` | 프로그램별 학점 요건. 공학 선택 시 `[engineering, general]` 순서로 2개, 일반 선택 시 `[general]` 1개 |
 | `total` | 총 졸업학점 |
 | `total`·`categories`의 숫자 | `required`·`earned`·`remaining`은 판정할 수 없으면 `null` |
-| `categories` | 영역별 학점 (기초교양·균형교양·전공필수·전공선택 등 — 실제 목록은 시드 데이터 기준). 같은 과목도 프로그램에 따라 전공 학점 인정 여부가 다를 수 있다. 영역 인정 과목 목록이 없으면 `status: "pending"`이고 `reason`에 보류 사유가 있다 |
+| `categories` | 영역별 학점. 실제 목록·판정 방식은 규칙 데이터 기준이며, 판정 방식(이수구분 합산·인정 과목 목록)과 값은 [DB 스키마](db-schema.md#영역별-판정-방식)를 따른다. 학점은 총학점과 같은 인정 행(성적·재수강 정책 적용 후)으로 센다. `required`보다 `earned`가 같거나 크면 `met`, 아니면 `unmet`이고 `remaining`은 부족분(0 이상)이다. 같은 묶음(pool)의 영역은 항목 하나로 합쳐 `id`·`label`이 묶음 값이고 `required`는 구성 영역 합계다(예: 2024학번 필수교양 1 + 균형교양 30 → `general_education` "교양" 31). 하위 조건(수학·기초과학, 설계 등)은 부모와 따로 한 항목씩 나오며 부모 학점에 더하지 않는다. 판정 방식이 없거나 인정 과목 목록이 없으면 `status: "pending"`, 숫자는 `required`만 있고 `reason`에 보류 사유가 있다. 같은 과목도 프로그램에 따라 전공 학점 인정 여부가 다를 수 있다 |
 | `course_groups` | 그 프로그램에만 적용되는 "지정 과목 N개 중 M개" 요건. 형식은 `sub_major_required`와 같다. 없으면 빈 배열. 산학협력캡스톤설계1·2 중 1과목(`required_capstone`)은 공학의 `course_groups`에만 있고, 일반의 캡스톤설계 심사는 공통 요건 `thesis`로 다룬다([데이터 검증 기록](data-verification.md) 「캡스톤 적용 범위 재검토」) |
 | `missing_required_courses` | 아직 듣지 않은 필수과목 |
 | `unmatched_courses` | 과목 데이터와 매칭하지 못한 과목. 사유로 "찾지 못함"과 "후보가 여러 개라 확정하지 못한 모호"를 구분한다. 과목·그룹 판정에서는 빠지지만 인정 성적이면 요청 `credits`로 총학점에는 포함한다. 프로그램 범위마다 결과가 다르면 같은 (`index`, 사유)는 한 번만 넣고, 일부 프로그램에서만 나온 항목은 사유 앞에 `(공학프로그램 기준)`처럼 붙인다. `index`는 요청 `courses` 배열의 위치(0부터). 검수 화면에서 안내용 |
 | `excluded_courses` | 성적(F·NP·빈 성적·`(삭제)` 등)·재수강 중복·완전히 같은 입력 행(`중복 입력`) 때문에 학점·이수에서 제외한 과목. 형식과 프로그램 기준 표기는 `unmatched_courses`와 같다 |
-| `pending_data` | 규칙 데이터가 미완성이라 판정을 보류한 항목 코드 목록 |
-| `warnings` | 학점 불일치·중복 확인 불가 등 안내 문장 목록. 프로그램 범위마다 달라지면 `(일반프로그램 기준)`처럼 표기한다 |
+| `pending_data` | 규칙 데이터가 없어 판정을 보류한 영역 코드 목록. `프로그램:영역코드` 형식(예: `engineering:engineering_subject`)이며 묶음 영역은 구성 영역 코드로 나온다. 비어 있어야 규칙 데이터가 완성된 것으로 본다 |
+| `warnings` | 학점 불일치·중복 확인 불가 등 안내 문장 목록. 과목 학점 조건이 있는 영역(균형교양 3·4학점)을 판정하면 실기·e러닝 등 제외 강좌는 PDF로 구분할 수 없어 자동 제외하지 않았다는 안내가 한 번 붙는다. 프로그램 범위마다 달라지면 `(일반프로그램 기준)`처럼 표기한다 |
 
 학점은 요청의 `credits`(실제 취득 학점)를 기준으로 한다. 과목 데이터의 학점과 다르면 요청 값을 쓰고 `warnings`에 안내한다.
 

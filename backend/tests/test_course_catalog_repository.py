@@ -185,6 +185,29 @@ def test_snapshot_carries_only_verified_course_numbers_of_scoped_courses(catalog
     assert data.cid("unmapped") not in by_id
 
 
+def test_snapshot_includes_courses_excluded_from_a_category(catalog_data):
+    # exclude 과목도 매칭돼야 영역 판정에서 뺄 수 있으므로 스냅샷에 포함한다.
+    data = catalog_data
+    category = (
+        data.session.query(RequirementCategory)
+        .filter_by(requirement_id=data.requirements["engineering"].requirement_id, category="TEST")
+        .one()
+    )
+    data.session.add(
+        RequirementCategoryCourse(
+            category_id=category.category_id,
+            course_id=data.courses["unmapped"].course_id,
+            relation="exclude",
+        )
+    )
+    data.session.flush()
+    ids = {course.course_id for course in data.repo().load_snapshot(2024).courses}
+    assert {data.cid("mapped"), data.cid("unmapped")} <= ids
+    assert data.cid("unmapped") not in {
+        course.course_id for course in data.repo("general").load_snapshot(2024).courses
+    }
+
+
 def test_verified_number_matches_klas_course_code_with_other_department(catalog_data):
     data = catalog_data
     _add_number(data, "mapped", "Z905", "verified")

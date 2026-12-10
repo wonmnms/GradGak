@@ -40,6 +40,7 @@ RECOGNIZED_GRADES = frozenset({"A+", "A0", "B+", "B0", "C+", "C0", "D+", "D0", "
 CREDIT_SOURCE = "request"
 
 PENDING_CATEGORY_REASON = "영역 인정 과목 목록이 아직 없어 판정을 보류합니다."
+PENDING_METHOD_REASON = "영역 판정 방식이 아직 정해지지 않아 판정을 보류합니다."
 PENDING_DATA_REASON = "규칙 데이터가 미완성이라 최종 충족으로 판정할 수 없습니다."
 UNMATCHED_REASON = "과목 데이터에서 찾지 못했습니다."
 AMBIGUOUS_REASON = "같은 이름·학수번호의 과목 후보가 여러 개라 하나로 확정하지 못했습니다."
@@ -52,6 +53,25 @@ PROGRAM_LABELS = {"engineering": "공학", "general": "일반"}
 COUNT_UNMATCHED_IN_TOTAL = True
 
 DELETED_GRADE = "(삭제)"
+
+# 영역별 학점 판정 방식 (#53, 2026-11-27 결정). 영역마다 어느 방식을 쓰는지와 그 값
+# (이수구분 목록·인정 과목·학점 조건·묶음)은 모두 규칙 데이터(rule_bundle)에서 읽는다.
+# - classification: 인정 이수행의 이수구분(PDF 표기, 앞뒤 공백 제거)이 목록에 있으면 학점을 센다.
+#   exclude 과목은 빼고, 매칭 실패 행은 이수구분만 맞으면 센다(제외 목록 확인 불가).
+# - course_list: include 과목(또는 verified 대체 대상)을 이수한 행만 센다. 인정 과목 하나는
+#   행 하나만, 행 하나는 인정 과목 하나만 채운다. counted_credits가 있으면 그 값을 센다.
+# 같은 pool_code의 영역은 한 결과로 합친다. 한 행이 묶음 안 여러 영역에 걸리면 한 번만,
+# 그중 가장 작은 학점으로 센다(보수적).
+COUNT_CLASSIFICATION = "classification"
+COUNT_COURSE_LIST = "course_list"
+
+# allowed_course_credits(예: 균형교양 3·4학점)가 있는 영역을 판정했을 때 남기는 안내.
+# 실기·e러닝 등 제외 대상은 PDF로 구분할 수 없어 자동 제외하지 않는다(#53 결정).
+ALLOWED_CREDITS_WARNING = (
+    "균형교양 등 과목 학점 조건이 있는 영역은 과목 학점(예: 3·4학점)만 자동으로 확인했습니다. "
+    "체육·음악·미술 실기 과목, 서울권역 e러닝·K-MOOC 등 인정에서 제외되는 강좌는 PDF로 "
+    "구분할 수 없어 자동으로 제외하지 않았으니 확인하세요."
+)
 
 
 def grade_exclusion_reason(grade: str | None) -> str | None:
@@ -185,26 +205,43 @@ def deduplicate_retakes(
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class _CreditRow:
+    """학점을 인정한 이수 행 1개(성적·재수강 정책 적용 후)."""
+
+    course_id: int | None
+    equivalent_course_ids: tuple[int, ...]
+    classification: str  # 이수구분(앞뒤 공백 제거). 없으면 ""
+    credits: float  # resolve_credits로 정한 학점
+
+    @property
+    def candidates(self) -> tuple[int, ...]:
+        if self.course_id is None:
+            return ()
+        return (self.course_id, *self.equivalent_course_ids)
+
+
 @dataclass
 class _Recognized:
     # 인정된 이수 행마다 채울 수 있는 과목 id: (원래 과목, *verified 대체 대상). 행 하나는
     # 한 그룹에서 과목 최대 1개만 채운다.
     rows: list[tuple[int, ...]]
     total_credits: float
+    # 총학점에 넣은 행(매칭 실패 행 포함). 영역별 학점 판정에 쓴다.
+    credit_rows: list[_CreditRow]
 
 
-def _completed_ids(group: dict, recognized: _Recognized) -> set[int]:
-    """그룹 과목 중 이수로 인정된 id. 이수 행 하나가 과목 하나만 채우도록 매칭한다.
+def _assign(candidates: Sequence[Sequence[int]], targets: set[int]) -> dict[int, int]:
+    """행 하나가 대상 과목 하나만 채우도록 매칭한다. 반환: 대상 과목 id -> 행 위치.
 
     직접 이수(원래 과목)를 먼저 시도하고, 막히면 대체 대상으로 자리를 바꿔(증강 경로)
     최대한 많이 채운다. 대체 대상이 여럿이어도 한 행은 1개만 인정한다.
     """
-    group_ids = {course["course_id"] for course in group["courses"]}
-    owner: dict[int, int] = {}  # 과목 id -> 채운 행 위치
+    owner: dict[int, int] = {}
 
     def assign(row: int, seen: set[int]) -> bool:
-        for course_id in recognized.rows[row]:
-            if course_id not in group_ids or course_id in seen:
+        for course_id in candidates[row]:
+            if course_id not in targets or course_id in seen:
                 continue
             seen.add(course_id)
             if course_id not in owner or assign(owner[course_id], seen):
@@ -212,9 +249,128 @@ def _completed_ids(group: dict, recognized: _Recognized) -> set[int]:
                 return True
         return False
 
-    for row in range(len(recognized.rows)):
+    for row in range(len(candidates)):
         assign(row, set())
-    return set(owner)
+    return owner
+
+
+def _completed_ids(group: dict, recognized: _Recognized) -> set[int]:
+    """그룹 과목 중 이수로 인정된 id. 이수 행 하나가 과목 하나만 채운다(`_assign`)."""
+    group_ids = {course["course_id"] for course in group["courses"]}
+    return set(_assign(recognized.rows, group_ids))
+
+
+def category_pending_reason(category: Mapping) -> str | None:
+    """영역을 판정할 수 없으면 보류 사유를, 판정할 수 있으면 None을 반환한다.
+
+    판정 방식이 없거나, course_list인데 include 과목이 하나도 없으면 보류다.
+    규칙 데이터가 모순되면(알 수 없는 방식, 이수구분 목록 없는 classification) 오류다.
+    """
+    method = category.get("count_method")
+    if method is None:
+        return PENDING_METHOD_REASON
+    if method == COUNT_CLASSIFICATION:
+        if not category.get("classifications"):
+            raise InvalidRuleDataError(f"Classification category without values: {category}")
+        return None
+    if method == COUNT_COURSE_LIST:
+        return None if category.get("include_courses") else PENDING_CATEGORY_REASON
+    raise InvalidRuleDataError(f"Unknown count_method: {method}")
+
+
+def _credits_allowed(credits: float, allowed: Sequence[float] | None) -> bool:
+    return not allowed or credits in allowed
+
+
+def _category_contributions(category: Mapping, recognized: _Recognized) -> dict[int, float]:
+    """이 영역이 세는 학점. 반환: credit_rows 위치 -> 이 영역에 넣는 학점."""
+    rows = recognized.credit_rows
+    allowed = category.get("allowed_course_credits")
+    if category["count_method"] == COUNT_CLASSIFICATION:
+        accepted = {value.strip() for value in category["classifications"]}
+        excluded = set(category.get("exclude_course_ids") or ())
+        return {
+            position: row.credits
+            for position, row in enumerate(rows)
+            if row.classification in accepted
+            and row.course_id not in excluded
+            and _credits_allowed(row.credits, allowed)
+        }
+    include = {
+        course["course_id"]: course["counted_credits"] for course in category["include_courses"]
+    }
+    positions = [
+        position
+        for position, row in enumerate(rows)
+        if row.course_id is not None and _credits_allowed(row.credits, allowed)
+    ]
+    owner = _assign([rows[position].candidates for position in positions], set(include))
+    result = {}
+    for course_id, slot in owner.items():
+        position = positions[slot]
+        counted = include[course_id]
+        result[position] = rows[position].credits if counted is None else float(counted)
+    return result
+
+
+def _evaluate_categories(
+    categories: list[dict], recognized: _Recognized
+) -> tuple[list[CategoryResult], list[str]]:
+    """영역별 학점을 판정한다. 같은 pool_code의 영역은 첫 영역 위치에 한 결과로 합친다."""
+    pools: dict[str, list[dict]] = {}
+    for row in categories:
+        if row.get("pool_code"):
+            pools.setdefault(row["pool_code"], []).append(row)
+    for code, members in pools.items():
+        if len({member.get("pool_label") for member in members}) != 1:
+            raise InvalidRuleDataError(f"Pool members disagree on pool_label: {code}")
+
+    results, warnings, seen_pools = [], [], set()
+    for row in categories:
+        pool = row.get("pool_code")
+        if pool:
+            if pool in seen_pools:
+                continue
+            seen_pools.add(pool)
+            members = pools[pool]
+            result_id, label = pool, row.get("pool_label") or pool
+        else:
+            members = [row]
+            result_id, label = row["code"], row.get("label") or row["code"]
+        required = sum(member["min_credits"] for member in members)
+        reasons = [reason for member in members if (reason := category_pending_reason(member))]
+        if reasons:
+            results.append(
+                CategoryResult(
+                    id=result_id,
+                    label=label,
+                    required=required,
+                    earned=None,
+                    remaining=None,
+                    status=STATUS_PENDING,
+                    reason=reasons[0],
+                )
+            )
+            continue
+        counted: dict[int, float] = {}
+        for member in members:
+            for position, credits in _category_contributions(member, recognized).items():
+                counted[position] = min(counted.get(position, credits), credits)
+        earned = sum(counted.values())
+        if any(member.get("allowed_course_credits") for member in members):
+            if ALLOWED_CREDITS_WARNING not in warnings:
+                warnings.append(ALLOWED_CREDITS_WARNING)
+        results.append(
+            CategoryResult(
+                id=result_id,
+                label=label,
+                required=required,
+                earned=earned,
+                remaining=max(required - earned, 0),
+                status=STATUS_MET if earned >= required else STATUS_UNMET,
+            )
+        )
+    return results, warnings
 
 
 def _combine(statuses: list[str]) -> str:
@@ -277,7 +433,7 @@ def _missing_courses(group: dict, recognized: _Recognized) -> list[MissingCourse
     ]
 
 
-def _evaluate_program(program: dict, recognized: _Recognized) -> ProgramResult:
+def _evaluate_program(program: dict, recognized: _Recognized) -> tuple[ProgramResult, list[str]]:
     required = program["total_credits"]
     earned = recognized.total_credits
     total = CreditResult(
@@ -286,24 +442,13 @@ def _evaluate_program(program: dict, recognized: _Recognized) -> ProgramResult:
         remaining=max(required - earned, 0),
         status=STATUS_MET if earned >= required else STATUS_UNMET,
     )
-    categories = [
-        CategoryResult(
-            id=row["code"],
-            label=row["code"],
-            required=row["min_credits"],
-            earned=None,
-            remaining=None,
-            status=STATUS_PENDING,
-            reason=PENDING_CATEGORY_REASON,
-        )
-        for row in program["categories"]
-    ]
+    categories, warnings = _evaluate_categories(program["categories"], recognized)
     groups = [_evaluate_group(g, recognized) for g in program["course_groups"]]
     missing = [
         course for g in program["course_groups"] for course in _missing_courses(g, recognized)
     ]
     status = _combine([total.status] + [c.status for c in categories] + [g.status for g in groups])
-    return ProgramResult(
+    result = ProgramResult(
         program=program["program"],
         status=status,
         total=total,
@@ -311,6 +456,7 @@ def _evaluate_program(program: dict, recognized: _Recognized) -> ProgramResult:
         course_groups=groups,
         missing_required_courses=missing,
     )
+    return result, warnings
 
 
 @dataclass
@@ -345,14 +491,23 @@ def _prepare(completed: list[EvaluationCourse], catalog: dict[int, int | None]) 
     excluded.sort(key=lambda notice: notice.index)
 
     total_credits = 0.0
+    credit_rows = []
     for course in kept:
         if course.course_id is None:
-            total_credits += course.credits
-            continue
-        credits, warning = resolve_credits(course, catalog.get(course.course_id))
+            credits = course.credits
+        else:
+            credits, warning = resolve_credits(course, catalog.get(course.course_id))
+            if warning:
+                warnings.append(warning)
         total_credits += credits
-        if warning:
-            warnings.append(warning)
+        credit_rows.append(
+            _CreditRow(
+                course_id=course.course_id,
+                equivalent_course_ids=tuple(course.equivalent_course_ids),
+                classification=(course.category or "").strip(),
+                credits=credits,
+            )
+        )
     # 대체·인정 대상은 이수한 것으로 보되 학점은 원래 과목으로만 센다(위 합계).
     rows = [(c.course_id, *c.equivalent_course_ids) for c in kept if c.course_id is not None]
     kept_ids = {c.course_id for c in kept if c.course_id is not None}
@@ -364,7 +519,8 @@ def _prepare(completed: list[EvaluationCourse], catalog: dict[int, int | None]) 
                 "두 과목의 학점을 모두 인정했습니다. 학점을 한 번만 인정해야 하는지는 "
                 "학부 확인 전이라 정하지 않았으니 확인하세요."
             )
-    return _Prepared(_Recognized(rows, total_credits), unmatched, excluded, warnings)
+    recognized = _Recognized(rows, total_credits, credit_rows)
+    return _Prepared(recognized, unmatched, excluded, warnings)
 
 
 def _program_label(program: str) -> str:
@@ -441,10 +597,12 @@ def evaluate(
         else _evaluate_non_credit(row, inputs)
         for row in rule_bundle["common_requirements"]
     ]
-    results = [
-        _evaluate_program(p, prepared[p["program"]].recognized)
-        for p in rule_bundle["program_results"]
-    ]
+    results = []
+    for program in rule_bundle["program_results"]:
+        item = prepared[program["program"]]
+        result, category_warnings = _evaluate_program(program, item.recognized)
+        results.append(result)
+        item.warnings.extend(category_warnings)
 
     warnings = _merge_warnings({program: item.warnings for program, item in prepared.items()})
     statuses = [row.status for row in common] + [p.status for p in results]

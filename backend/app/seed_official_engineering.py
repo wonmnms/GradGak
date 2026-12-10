@@ -23,6 +23,7 @@ from app.seed_courses import ensure_course
 from app.seed_official_credits import (
     REVIEW_DATE,
     SOURCE_URL,
+    ensure_category_method,
     ensure_record,
     seed_verified_credit_rules,
 )
@@ -35,6 +36,11 @@ REQUIRED_COURSES = (
     ("required_discrete_math", "이산수학"),
 )
 CAPSTONE_COURSES = ("산학협력캡스톤설계1", "산학협력캡스톤설계2")
+# 수학·기초과학 하위 조건의 판정 방식(#53 팀 결정). 인정 과목 목록은 데이터 PR에서 넣는다.
+SUBCATEGORY_METHODS = {
+    "basic_math": {"label": "수학", "count_method": "course_list"},
+    "basic_science": {"label": "기초과학", "count_method": "course_list"},
+}
 
 BYLAW_URL = "https://cs.kw.ac.kr/engineering_certify/complete_bylaw.php"
 BYLAW_RETRIEVED_ON = date(2026, 11, 26)
@@ -140,6 +146,7 @@ def seed_verified_engineering_rules(session):
                 },
             )
             _attach_parent(child, basic)
+            ensure_category_method(child, SUBCATEGORY_METHODS[code])
         _attach_parent(categories["engineering_design"], categories["engineering_subject"])
 
         group_specs = [(code, f"필수 이수: {name}", [name]) for code, name in REQUIRED_COURSES] + [

@@ -11,7 +11,9 @@ from app.models import (
     GraduationRequirement,
     NonCreditRequirement,
     RequirementCategory,
+    RequirementCategoryCourse,
 )
+from app.services.evaluation import category_pending_reason
 from app.services.rule_errors import InvalidRuleDataError
 
 
@@ -49,6 +51,7 @@ def get_rule_bundle(session, admission_year, program, sub_major):
         raise ValueError("Unsupported sub_major")
     programs = ("engineering", "general") if program == "engineering" else ("general",)
     program_results = []
+    pending_data = []
     common = []
     common_group = None
     for selected_program in programs:
@@ -66,6 +69,13 @@ def get_rule_bundle(session, admission_year, program, sub_major):
             .order_by(CourseGroupRequirement.group_code)
         ).all()
         category_codes = {row.category_id: row.category for row in categories}
+        links: dict[int, list[RequirementCategoryCourse]] = {}
+        for link in session.scalars(
+            select(RequirementCategoryCourse)
+            .where(RequirementCategoryCourse.category_id.in_(category_codes))
+            .order_by(RequirementCategoryCourse.category_id, RequirementCategoryCourse.course_id)
+        ):
+            links.setdefault(link.category_id, []).append(link)
         if any(
             row.parent_category_id is not None and row.parent_category_id not in category_codes
             for row in categories
@@ -115,14 +125,40 @@ def get_rule_bundle(session, admission_year, program, sub_major):
                 "categories": [
                     {
                         "code": row.category,
+                        "label": row.label,
                         "min_credits": row.min_credits,
                         "parent_code": category_codes.get(row.parent_category_id),
                         "note": row.note,
+                        "count_method": row.count_method,
+                        "classifications": row.classifications,
+                        "allowed_course_credits": row.allowed_course_credits,
+                        "pool_code": row.pool_code,
+                        "pool_label": row.pool_label,
+                        "include_courses": [
+                            {
+                                "course_id": link.course_id,
+                                "counted_credits": None
+                                if link.counted_credits is None
+                                else float(link.counted_credits),
+                            }
+                            for link in links.get(row.category_id, [])
+                            if link.relation == "include"
+                        ],
+                        "exclude_course_ids": [
+                            link.course_id
+                            for link in links.get(row.category_id, [])
+                            if link.relation == "exclude"
+                        ],
                     }
                     for row in categories
                 ],
                 "course_groups": program_groups,
             }
+        )
+        pending_data.extend(
+            f"{selected_program}:{category['code']}"
+            for category in program_results[-1]["categories"]
+            if category_pending_reason(category) is not None
         )
 
     if sub_major == "ai":
@@ -151,10 +187,7 @@ def get_rule_bundle(session, admission_year, program, sub_major):
         "sub_major": sub_major,
         "program_results": program_results,
         "common_requirements": common,
-        "data_complete": False,
-        "pending_data": [
-            "program_credit_mappings_and_category_course_lists",
-            "general_education_subconditions_and_exemptions",
-            "verified_course_codes_and_equivalences",
-        ],
+        # 판정할 수 없는 영역(판정 방식 없음, 인정 과목 목록 없음)에서 파생한다.
+        "data_complete": not pending_data,
+        "pending_data": pending_data,
     }

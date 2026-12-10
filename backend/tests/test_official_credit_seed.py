@@ -6,8 +6,15 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db import SessionLocal
-from app.models import GraduationRequirement, RequirementCategory, RequirementSource, SourceDocument
+from app.models import (
+    GraduationRequirement,
+    RequirementCategory,
+    RequirementCategoryCourse,
+    RequirementSource,
+    SourceDocument,
+)
 from app.seed_official_credits import (
+    CATEGORY_METHODS,
     CREDIT_RULES,
     SOURCE_URL,
     ensure_record,
@@ -67,6 +74,41 @@ def test_credit_seed_is_repeatable_and_contains_only_reviewed_scopes():
                 )
                 == 0
             )
+        finally:
+            session.rollback()
+
+
+def test_credit_seed_sets_category_methods_and_refuses_conflicts():
+    with SessionLocal() as session:
+        try:
+            requirements = seed_verified_credit_rules(session)
+            seed_verified_credit_rules(session)
+            ids = [item.requirement_id for item in requirements]
+            rows = session.scalars(
+                select(RequirementCategory).where(RequirementCategory.requirement_id.in_(ids))
+            ).all()
+            for row in rows:
+                if row.category not in CATEGORY_METHODS:
+                    continue
+                for name, value in CATEGORY_METHODS[row.category].items():
+                    assert getattr(row, name) == value
+            # 판정 방식은 설정만 하고 인정·제외 과목은 넣지 않는다(데이터 PR 범위).
+            assert (
+                session.scalar(
+                    select(func.count())
+                    .select_from(RequirementCategoryCourse)
+                    .join(RequirementCategory)
+                    .where(
+                        RequirementCategory.requirement_id.in_(ids),
+                        RequirementCategory.category.in_(CATEGORY_METHODS),
+                    )
+                )
+                == 0
+            )
+            major = next(row for row in rows if row.category == "major")
+            major.classifications = ["전필"]
+            with pytest.raises(ValueError, match="method conflicts"):
+                seed_verified_credit_rules(session)
         finally:
             session.rollback()
 

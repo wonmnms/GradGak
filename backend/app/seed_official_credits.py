@@ -33,6 +33,47 @@ CREDIT_RULES = {
 }
 
 
+# 영역별 판정 방식 설정 (#53). 원본에서 추출한 사실이 아니라 2026-11-27 원용의 팀 결정이다
+# (docs/data-verification.md 「영역별 판정 방식 설정」). 실제 과목 목록·제외 과목은 넣지 않는다.
+GENERAL_EDUCATION_POOL = {"pool_code": "general_education", "pool_label": "교양"}
+CATEGORY_METHODS = {
+    "required_general": {
+        "label": "필수교양",
+        "count_method": "classification",
+        "classifications": ["교필"],
+        **GENERAL_EDUCATION_POOL,
+    },
+    "balanced_general": {
+        "label": "균형교양",
+        "count_method": "classification",
+        "classifications": ["교선"],
+        "allowed_course_credits": [3, 4],
+        **GENERAL_EDUCATION_POOL,
+    },
+    "major": {
+        "label": "전공",
+        "count_method": "classification",
+        "classifications": ["전필", "전선"],
+    },
+    # 인정 과목 목록은 데이터 PR(#12·#13)에서 넣는다. 그 전까지 판정 보류.
+    "basic_math_science": {"label": "수리와자연(기초교양)", "count_method": "course_list"},
+    "engineering_subject": {"label": "공학주제", "count_method": "course_list"},
+    "engineering_design": {"label": "설계", "count_method": "course_list"},
+}
+
+
+def ensure_category_method(category, values):
+    """판정 방식 컬럼만 채운다. 비어 있으면 넣고, 같으면 두고, 다르면 중단한다."""
+    for name, expected in values.items():
+        current = getattr(category, name)
+        if current is None:
+            setattr(category, name, expected)
+        elif current != expected:
+            raise ValueError(
+                f"Existing RequirementCategory method conflicts at {category.category}: {name}"
+            )
+
+
 def ensure_record(session, model, keys, values):
     """동일 레코드는 재사용하고 값이 다르면 중단한다. 기존 값은 변경하지 않는다."""
     record = session.execute(select(model).filter_by(**keys)).scalar_one_or_none()
@@ -69,12 +110,13 @@ def seed_verified_credit_rules(session):
             )
             requirements.append(requirement)
             for category, credits, note in categories:
-                ensure_record(
+                row = ensure_record(
                     session,
                     RequirementCategory,
                     {"requirement_id": requirement.requirement_id, "category": category},
                     {"min_credits": credits, "note": note},
                 )
+                ensure_category_method(row, CATEGORY_METHODS[category])
             ensure_record(
                 session,
                 RequirementSource,
