@@ -96,6 +96,67 @@ def test_deletion_pending_row_warns_without_changing_grade():
     assert [w.row for w in result.parse_warnings] == [5]  # 3 data rows + title + header
     assert "삭제 예정" in result.parse_warnings[0].message
     assert "가상자료구조" not in result.parse_warnings[0].message
+    # The in-progress retake has no grade yet, so the original stays countable.
+    assert result.courses[2].grade == "D0"
+
+
+def test_deletion_pending_original_is_marked_deleted_once_retake_is_graded():
+    graded = [("A000-2-0003-02", "가상자료구조", "가상학과", "전필", "3", "B+", "", "재수강", "")]
+    result = parse_transcript(
+        make_mhtml(make_html(semesters={"2024학년도 1학기": SEM1, "2024학년도 2학기": graded}))
+    )
+    original = next(c for c in result.courses if c.grade and c.grade.startswith("D0"))
+    assert original.grade == "D0(삭제)" and original.is_retake is False
+    retake = next(c for c in result.courses if c.is_retake)
+    assert retake.grade == "B+"
+    assert [w.row for w in result.parse_warnings] == [5]
+    assert "'(삭제)'를 붙였습니다" in result.parse_warnings[0].message
+
+
+def test_unknown_deletion_mark_warns_and_keeps_row():
+    rows = [("A000-1-0001-01", "가상과목", "학과", "전선", "3", "A0", "", "", "보류")]
+    result = parse_transcript(make_mhtml(make_html(semesters={"2024학년도 1학기": rows})))
+    assert result.courses[0].grade == "A0"
+    assert [w.row for w in result.parse_warnings] == [3]
+    assert "보류" not in result.parse_warnings[0].message
+
+
+def test_omitted_closing_cell_tags_and_scripts_are_handled():
+    html = (
+        make_html()
+        .replace("</td>", "")
+        .replace(
+            "<body>", "<body><table><tr><td><script>var x = '<td>';</script></td></tr></table>"
+        )
+    )
+    result = parse_transcript(make_mhtml(html))
+    assert len(result.courses) == 5
+    assert result.courses[0].name == "가상프로그래밍"
+
+
+def test_tables_in_a_second_html_part_are_read():
+    """Chrome saves frames as further text/html parts; the course tables may live there."""
+    first = make_mhtml("<html><body><p>frame shell</p></body></html>", crlf=False)
+    second = quopri.encodestring(make_html().encode())
+    data = first.replace(
+        b"------MultipartBoundary--x----\n",
+        b"------MultipartBoundary--x--\nContent-Type: text/html\n"
+        b"Content-Transfer-Encoding: quoted-printable\n\n"
+        + second
+        + b"\n\n------MultipartBoundary--x----\n",
+    )
+    result = parse_transcript(data)
+    assert len(result.courses) == 5 and result.admission_year == 2024
+
+
+def test_mhtml_without_html_part_is_table_not_found():
+    data = (
+        b'MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="b"\r\n\r\n'
+        b"--b\r\nContent-Type: text/css\r\n\r\nbody{}\r\n--b--\r\n"
+    )
+    with pytest.raises(TranscriptParseError) as error:
+        parse_transcript(data)
+    assert error.value.code == "TABLE_NOT_FOUND"
 
 
 def test_short_layout_alone_is_accepted_without_course_codes():

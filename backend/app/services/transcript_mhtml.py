@@ -6,13 +6,20 @@ column wins; duplicates are not collected twice. Cells are read from HTML tables
 in memory only. Warnings use 1-based cumulative row numbers over the selected
 semester tables (headers included). Source rows and identities never enter
 diagnostics.
+
+Retake marks keep the PDF parser's meaning: `is_retake` comes only from the
+재수강여부 column, and a grade KLAS already shows as `C+(삭제)` stays as read.
+A `삭제예정` original is still on record while its retake is in progress, so its
+grade is kept; once a retake row of the same course has a grade, the original is
+marked `(삭제)` exactly like a deleted row in the PDF.
 """
 
 import re
 from email import message_from_bytes, policy
 from html.parser import HTMLParser
 
-from app.schemas.transcripts import ParseWarning, TranscriptParseResponse
+from app.schemas.transcripts import Course, ParseWarning, TranscriptParseResponse
+from app.services.course_matching import extract_course_number, normalize_course_name
 from app.services.transcript_parser import (
     _COURSE_COLUMNS,
     TranscriptParseError,
@@ -32,9 +39,18 @@ _HEADER_ALIASES = {
     "재수강이후삭제여부": "deletion",
 }
 _DELETION_PENDING = "삭제예정"
+_DELETED_SUFFIX = "(삭제)"
 _META_CHARSET = re.compile(rb"<meta[^>]+charset=[\"']?\s*([A-Za-z0-9_\-]+)", re.IGNORECASE)
 _STUDENT_ID = re.compile(r"[0-9]{8,14}")
 _MIME_HEAD_BYTES = 16 * 1024
+
+
+def _not_transcript() -> TranscriptParseError:
+    return TranscriptParseError(
+        "TABLE_NOT_FOUND",
+        "mhtml에서 성적조회 학기 표를 찾지 못했습니다. KLAS 성적조회 페이지를 Chrome·Edge에서 "
+        "'웹페이지, 단일 파일'로 저장한 파일인지 확인해 주세요.",
+    )
 
 
 def is_mhtml(data: bytes) -> bool:
@@ -47,23 +63,24 @@ def is_mhtml(data: bytes) -> bool:
     )
 
 
-def _html_text(data: bytes) -> str:
+def _decode(payload: bytes, charset: str | None) -> str:
+    if charset is None:
+        found = _META_CHARSET.search(payload[:8192])
+        charset = found[1].decode("ascii") if found else "utf-8"
+    try:
+        return payload.decode(charset, errors="replace")
+    except LookupError:
+        return payload.decode("utf-8", errors="replace")
+
+
+def _html_parts(data: bytes) -> list[str]:
+    """Every text/html part (main page and saved frames), decoded from QP/base64."""
     message = message_from_bytes(data, policy=policy.default)
-    for part in message.walk():
-        if part.get_content_type() != "text/html":
-            continue
-        payload = part.get_payload(decode=True) or b""
-        charset = part.get_content_charset()
-        if charset is None:
-            found = _META_CHARSET.search(payload[:8192])
-            charset = found[1].decode("ascii") if found else "utf-8"
-        try:
-            return payload.decode(charset, errors="replace")
-        except LookupError:
-            return payload.decode("utf-8", errors="replace")
-    raise TranscriptParseError(
-        "NOT_PDF", "mhtml 파일 안에서 성적조회 페이지(HTML)를 찾지 못했습니다."
-    )
+    return [
+        _decode(part.get_payload(decode=True) or b"", part.get_content_charset())
+        for part in message.walk()
+        if part.get_content_type() == "text/html"
+    ]
 
 
 class _TableCollector(HTMLParser):
@@ -73,31 +90,44 @@ class _TableCollector(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.tables: list[list[list[str]]] = []
         self._stack: list[dict] = []
+        self._skip = 0  # inside <script>/<style>
+
+    def _flush_cell(self) -> None:
+        # HTML allows omitting </td>; a new cell or row closes the open one.
+        top = self._stack[-1]
+        if top["cell"] is not None:
+            top["rows"][-1].append(_cell("".join(top["cell"])))
+            top["cell"] = None
 
     def handle_starttag(self, tag, attrs):
-        if tag == "table":
+        if tag in ("script", "style"):
+            self._skip += 1
+        elif tag == "table":
             self._stack.append({"rows": [], "cell": None})
         elif not self._stack:
             return
         elif tag == "tr":
+            self._flush_cell()
             self._stack[-1]["rows"].append([])
         elif tag in ("td", "th") and self._stack[-1]["rows"]:
+            self._flush_cell()
             self._stack[-1]["cell"] = []
         elif tag == "br" and self._stack[-1]["cell"] is not None:
             self._stack[-1]["cell"].append(" ")
 
     def handle_endtag(self, tag):
-        if not self._stack:
+        if tag in ("script", "style"):
+            self._skip = max(0, self._skip - 1)
+        elif not self._stack:
             return
-        top = self._stack[-1]
-        if tag in ("td", "th") and top["cell"] is not None:
-            top["rows"][-1].append(_cell("".join(top["cell"])))
-            top["cell"] = None
+        elif tag in ("td", "th", "tr"):
+            self._flush_cell()
         elif tag == "table":
+            self._flush_cell()
             self.tables.append(self._stack.pop()["rows"])
 
     def handle_data(self, data):
-        if self._stack and self._stack[-1]["cell"] is not None:
+        if not self._skip and self._stack and self._stack[-1]["cell"] is not None:
             self._stack[-1]["cell"].append(data)
 
 
@@ -126,21 +156,34 @@ def _admission_year(tables: list[list[list[str]]]) -> int | None:
     return years.pop() if len(years) == 1 else None
 
 
-def _is_deletion_pending(row: list[str], indices: dict[str, int]) -> bool:
-    return "deletion" in indices and row[indices["deletion"]] == _DELETION_PENDING
+def _course_key(course: Course) -> tuple[str, str]:
+    number = extract_course_number(course.course_code or "")
+    return ("number", number) if number else ("name", normalize_course_name(course.name))
+
+
+def _collect_tables(data: bytes) -> list[list[list[str]]]:
+    tables = []
+    try:
+        for html in _html_parts(data):
+            collector = _TableCollector()
+            collector.feed(html)
+            collector.close()
+            tables.extend(collector.tables)
+    except (ValueError, LookupError, AssertionError, IndexError):
+        # Malformed MIME or markup: report it like any page without semester tables.
+        raise _not_transcript() from None
+    return tables
 
 
 def parse_mhtml(data: bytes) -> TranscriptParseResponse:
-    collector = _TableCollector()
-    collector.feed(_html_text(data))
-    collector.close()
+    tables = _collect_tables(data)
     # semester -> (table, header indices, header position); the layout with a
     # course-number column wins over the shorter repeated one.
     chosen: dict[tuple[int, str], tuple[list[list[str]], dict[str, int], int]] = {}
     counts: dict[tuple[int, str], set[int]] = {}
     warnings: list[ParseWarning] = []
     unrecognized = False
-    for table in collector.tables:
+    for table in tables:
         if not table:
             continue
         is_section, semester = _section(table[0])
@@ -163,12 +206,9 @@ def parse_mhtml(data: bytes) -> TranscriptParseResponse:
         if current is None or ("course_code" in indices and "course_code" not in current[1]):
             chosen[semester] = (table, indices, position)
     if not chosen:
-        raise TranscriptParseError(
-            "TABLE_NOT_FOUND",
-            "성적내역 표를 찾지 못했습니다. KLAS 성적조회 페이지를 mhtml로 저장한 파일인지 "
-            "확인해 주세요.",
-        )
-    courses = []
+        raise _not_transcript()
+    courses: list[Course] = []
+    pending: list[tuple[int, int]] = []  # (index in courses, warning row) of 삭제예정 rows
     row_number = 0
     for semester, (table, indices, position) in chosen.items():
         if len(counts[semester]) > 1:
@@ -191,18 +231,41 @@ def parse_mhtml(data: bytes) -> TranscriptParseResponse:
                     )
                 )
                 continue
-            if _is_deletion_pending(row, indices):
+            try:
+                course = _parse_course(row, indices, semester)
+            except _UnrecognizedRow as error:
+                warnings.append(ParseWarning(row=row_number, message=str(error)))
+                continue
+            deletion = "".join(row[indices["deletion"]].split()) if "deletion" in indices else ""
+            if deletion == _DELETION_PENDING:
+                pending.append((len(courses), row_number))
+            elif deletion:
                 warnings.append(
                     ParseWarning(
                         row=row_number,
-                        message="재수강 후 삭제 예정으로 표시된 과목입니다. 성적은 삭제 전 값 "
-                        "그대로 읽었으며, 재수강 성적이 확정되면 '(삭제)'로 바뀔 수 있습니다.",
+                        message="재수강 이후 삭제여부 표시를 인식하지 못했습니다. 성적은 표시된 "
+                        "값 그대로 읽었으니 KLAS 화면과 대조해 주세요.",
                     )
                 )
-            try:
-                courses.append(_parse_course(row, indices, semester))
-            except _UnrecognizedRow as error:
-                warnings.append(ParseWarning(row=row_number, message=str(error)))
+            courses.append(course)
+    graded_retakes = {_course_key(c) for c in courses if c.is_retake and c.grade is not None}
+    for index, warning_row in pending:
+        original = courses[index]
+        grade = original.grade or ""
+        if grade.endswith(_DELETED_SUFFIX):
+            continue
+        if grade and _course_key(original) in graded_retakes:
+            courses[index] = original.model_copy(update={"grade": grade + _DELETED_SUFFIX})
+            message = (
+                "재수강 성적이 있어 삭제 예정인 원 성적에 '(삭제)'를 붙였습니다. "
+                "재수강 성적으로 한 번만 계산합니다."
+            )
+        else:
+            message = (
+                "재수강 후 삭제 예정으로 표시된 과목입니다. 재수강 성적이 아직 없어 원 성적을 "
+                "그대로 읽었으며, 재수강 성적이 확정되면 '(삭제)'로 바뀝니다."
+            )
+        warnings.append(ParseWarning(row=warning_row, message=message))
     if unrecognized:
         warnings.append(
             ParseWarning(
@@ -221,7 +284,7 @@ def parse_mhtml(data: bytes) -> TranscriptParseResponse:
         )
     warnings.sort(key=lambda warning: warning.row)
     return TranscriptParseResponse(
-        admission_year=_admission_year(collector.tables),
+        admission_year=_admission_year(tables),
         courses=courses,
         parse_warnings=warnings,
     )
