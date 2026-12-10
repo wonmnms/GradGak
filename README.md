@@ -14,20 +14,20 @@
 
 > 아래는 요약이며, 최신 Phase별 상세 범위는 [docs/project-plan.md](docs/project-plan.md) 5번이 기준이다. 두 문서가 어긋나면 project-plan.md를 따른다.
 
-### MVP
+### 구현됨
 
-- 프로그램(공학/일반)·세부전공 선택
+- 프로그램(공학/일반)·세부전공 선택 (2024학번 소프트웨어학부)
 - KLAS 이수내역 PDF 업로드 및 이수과목 검수·수정
-- 졸업학점 계산
-- 졸업요건 충족 여부 분석
-- 부족한 학점 및 요건 표시
-- 필수 미이수 과목 안내
+- 졸업학점 계산과 영역별(전공·교양·공학주제·설계·수리와자연 등) 학점 판정
+- 졸업요건 충족 여부 분석 (공학·일반 프로그램, 세부전공필수, 졸업논문, TOPCIT)
+- 부족한 학점 및 요건 표시, 필수 미이수 과목 안내
+- 수강 예정 과목 시뮬레이션 (최소 버전): 수강 예정 과목을 추가하면 현재 상태와 수강 후 예상 결과를 비교
 
 ### 향후 기능
 
+- 학기별 수강계획 관리
 - 학기별 개설과목 반영
 - 선수과목 관계 반영
-- 수강계획 시뮬레이션
 - 다음 학기 수강과목 추천
 - 복수전공 및 부전공 시뮬레이션
 - 졸업을 위한 최적 수강계획 탐색
@@ -106,7 +106,7 @@ npm run dev
 ```
 
 http://localhost:5173 에서 확인한다. 기본 경로는 /upload이며 /review, /results로 연결된다.
-현재는 공통 화면 틀·라우팅과 결과 화면의 가상 데이터 UI를 구현했으며, 실제 PDF 파싱·졸업 판정 API는 연결하지 않았다.
+기본값은 가상 응답(mock) 모드이며, 실제 서버에 연결하려면 아래 "전체 흐름 실행"을 따른다.
 입력 상태는 메모리에만 보관되어 화면 이동 시 유지되고 새로고침 시 초기화된다.
 
 검증: `npm run lint`, `npm run build`, `npm run format:check`.
@@ -133,6 +133,36 @@ http://localhost:5173 에서 확인한다. 기본 경로는 /upload이며 /revie
    (DB 연결까지 확인하려면 http://localhost:8000/health/db)
 
 4. 종료: `docker-compose down` (DB 데이터까지 삭제하려면 `docker-compose down -v`)
+
+### 전체 흐름 실행
+
+실제 백엔드·DB와 프론트를 연결해 업로드부터 시뮬레이션까지 확인하는 순서다. 저장소 루트에서:
+
+1. 백엔드·DB 실행과 테이블 생성 (`.env`는 위 "백엔드 + DB" 1번 절차로 준비)
+
+   ```bash
+   docker compose up -d --build
+   docker compose exec backend alembic upgrade head
+   ```
+
+2. 검증된 2024학번 졸업요건 데이터 입력 (명령별 설명은 [DB 개발 가이드](docs/db-setup.md#검증된-초기-데이터-입력-및-조회))
+
+   ```bash
+   docker compose exec backend python -m app.seed_official_credits
+   docker compose exec backend python -m app.seed_official_ai_group
+   docker compose exec backend python -m app.seed_official_common
+   docker compose exec backend python -m app.seed_official_engineering
+   docker compose exec backend python -m app.seed_official_course_numbers
+   docker compose exec backend python -m app.seed_official_category_courses
+   ```
+
+3. 프론트를 실제 서버 모드로 실행: `frontend/.env.example`을 `frontend/.env`로 복사해 `VITE_API_MODE=http`로 바꾼 뒤 `cd frontend && npm ci && npm run dev`
+
+4. 수동 확인 (http://localhost:5173)
+   1. KLAS 이수내역 PDF 업로드
+   2. 검수 화면에서 과목 확인, 입학년도·프로그램·세부전공·졸업논문·TOPCIT 선택 후 판정 → 결과 화면
+   3. 검수 화면으로 돌아가 "수강 예정 과목 추가"로 과목을 고르고(자동완성) 이수구분을 정한 뒤 다시 판정
+   4. 결과 화면 위쪽에서 현재 상태와 수강 후 예상 결과 비교, 아래 상세 결과는 버튼으로 전환
 
 ### 백엔드 테스트·린트
 
