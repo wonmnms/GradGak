@@ -161,6 +161,30 @@ def _course_key(course: Course) -> tuple[str, str]:
     return ("number", number) if number else ("name", normalize_course_name(course.name))
 
 
+_TERM_ORDER = {"1": 0, "summer": 1, "2": 2, "winter": 3}
+
+
+def _semester_order(course: Course) -> tuple[int, int]:
+    return course.year, _TERM_ORDER[course.term]
+
+
+def _has_later_graded_retake(courses: list[Course], index: int) -> bool:
+    """A different, later retake row of the same course with a grade supersedes row `index`.
+
+    A retake that is itself 삭제예정 must not supersede itself; only a later attempt does.
+    """
+    original = courses[index]
+    key = _course_key(original)
+    return any(
+        other is not original
+        and other.is_retake
+        and other.grade is not None
+        and _course_key(other) == key
+        and _semester_order(other) > _semester_order(original)
+        for other in courses
+    )
+
+
 def _collect_tables(data: bytes) -> list[list[list[str]]]:
     tables = []
     try:
@@ -169,8 +193,9 @@ def _collect_tables(data: bytes) -> list[list[list[str]]]:
             collector.feed(html)
             collector.close()
             tables.extend(collector.tables)
-    except (ValueError, LookupError, AssertionError, IndexError):
-        # Malformed MIME or markup: report it like any page without semester tables.
+    except (ValueError, LookupError, AssertionError, IndexError, RecursionError):
+        # Malformed MIME or markup (including deeply nested multipart): report it like any
+        # page without semester tables.
         raise _not_transcript() from None
     return tables
 
@@ -188,6 +213,10 @@ def parse_mhtml(data: bytes) -> TranscriptParseResponse:
             continue
         is_section, semester = _section(table[0])
         if not is_section:
+            # A course table without its semester heading cannot be dated; warn, never drop
+            # it silently.
+            if any(_header_indices(row) is not None for row in table):
+                unrecognized = True
             continue
         header = next(
             (
@@ -248,13 +277,12 @@ def parse_mhtml(data: bytes) -> TranscriptParseResponse:
                     )
                 )
             courses.append(course)
-    graded_retakes = {_course_key(c) for c in courses if c.is_retake and c.grade is not None}
     for index, warning_row in pending:
         original = courses[index]
         grade = original.grade or ""
         if grade.endswith(_DELETED_SUFFIX):
             continue
-        if grade and _course_key(original) in graded_retakes:
+        if grade and _has_later_graded_retake(courses, index):
             courses[index] = original.model_copy(update={"grade": grade + _DELETED_SUFFIX})
             message = (
                 "재수강 성적이 있어 삭제 예정인 원 성적에 '(삭제)'를 붙였습니다. "

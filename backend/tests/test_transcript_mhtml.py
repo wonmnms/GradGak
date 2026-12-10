@@ -159,6 +159,62 @@ def test_mhtml_without_html_part_is_table_not_found():
     assert error.value.code == "TABLE_NOT_FOUND"
 
 
+def test_deeply_nested_multipart_is_table_not_found():
+    depth = 3000
+    head = b'MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="b0"\r\n\r\n'
+    body = b"".join(
+        f'--b{i}\r\nContent-Type: multipart/related; boundary="b{i + 1}"\r\n\r\n'.encode()
+        for i in range(depth)
+    )
+    with pytest.raises(TranscriptParseError) as error:
+        parse_transcript(head + body)
+    assert error.value.code == "TABLE_NOT_FOUND"
+
+
+def test_course_table_without_semester_heading_warns():
+    orphan = _table("", FULL, [SEM1[0]], range(9)).replace('<tr><th colspan="9"></th></tr>', "")
+    result = parse_transcript(make_mhtml(make_html().replace("</body>", orphan + "</body>")))
+    assert len(result.courses) == 5
+    assert any("인식하지 못한 학기 표" in w.message for w in result.parse_warnings)
+
+
+def _retake_chain(second_retake_grade):
+    full = {
+        "2024학년도 1학기": [
+            ("A000-1-0003-01", "가상자료구조", "가상학과", "전필", "3", "D0(삭제)", "", "", "")
+        ],
+        "2025학년도 1학기": [
+            (
+                "A000-2-0003-01",
+                "가상자료구조",
+                "가상학과",
+                "전필",
+                "3",
+                "C0",
+                "",
+                "재수강",
+                "삭제예정",
+            )
+        ],
+        "2026학년도 1학기": [
+            ("A000-2-0003-02", "가상자료구조", "가상학과", "전필", "3", second_retake_grade, "")
+            + ("재수강", "")
+        ],
+    }
+    result = parse_transcript(make_mhtml(make_html(semesters=full)))
+    return {(c.year, c.term): c.grade for c in result.courses}
+
+
+def test_pending_retake_is_not_superseded_by_itself():
+    """A 삭제예정 retake keeps its grade while the later retake is still in progress."""
+    grades = _retake_chain("")
+    assert grades == {(2024, "1"): "D0(삭제)", (2025, "1"): "C0", (2026, "1"): None}
+
+
+def test_pending_retake_is_superseded_by_later_graded_retake():
+    assert _retake_chain("B0")[(2025, "1")] == "C0(삭제)"
+
+
 def test_short_layout_alone_is_accepted_without_course_codes():
     result = parse_transcript(make_mhtml(make_html(full_copy=False)))
     assert len(result.courses) == 5
