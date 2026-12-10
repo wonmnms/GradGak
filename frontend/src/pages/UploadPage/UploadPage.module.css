@@ -115,11 +115,16 @@
 .error p {
   margin: 5px 0 0;
 }
-.info ul {
+.info ul,
+.info ol {
   padding-left: 20px;
   margin: 0;
   font-size: 13px;
   color: var(--color-text-muted);
+}
+.info ol + p {
+  margin: 10px 0 0;
+  font-size: 13px;
 }
 .info li {
   padding: 4px 0;
