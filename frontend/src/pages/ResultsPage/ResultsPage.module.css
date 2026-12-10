@@ -37,40 +37,10 @@
   font-size: 12px;
   margin: 6px 0 0;
 }
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-.toolbar h2,
 .missing > h2 {
   font-size: 20px;
   margin: 0;
   letter-spacing: -0.03em;
-}
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.controls label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--color-text-muted);
-}
-.controls select {
-  font: inherit;
-  font-size: 13px;
-  min-height: 44px;
-  padding: 8px 12px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
 }
 .hint {
   color: var(--color-text-muted);
@@ -168,11 +138,6 @@
   color: var(--color-text-muted);
   font-size: 12px;
   margin-top: 10px;
-}
-.reviewNote {
-  color: var(--result-review);
-  font-size: 12px;
-  margin-top: 12px;
 }
 .creditTable {
   width: 100%;
@@ -290,11 +255,6 @@
   font-size: 13px;
   padding: 16px 0;
 }
-.footnote {
-  font-size: 11px;
-  color: var(--color-text-muted);
-  margin: 16px 0 0;
-}
 .actions {
   display: flex;
   align-items: center;
@@ -387,17 +347,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.controls select {
-  max-width: 100%;
-}
 @media (max-width: 480px) {
-  .controls {
-    width: 100%;
-  }
-  .controls label {
-    flex: 1 1 160px;
-    min-width: 0;
-  }
   .card,
   .summaryCard,
   .commonCard,

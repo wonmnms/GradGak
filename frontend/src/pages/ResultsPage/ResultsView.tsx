@@ -155,7 +155,7 @@ function NoticeList({ items }: { items: CourseNotice[] }) {
   );
 }
 const summaryDescriptions: Record<ResultStatus, string> = {
-  met: '이 가상 응답은 공통 요건과 해당 프로그램 요건을 모두 충족합니다.',
+  met: '공통 요건과 해당 프로그램 요건을 모두 충족한 것으로 판정되었습니다.',
   unmet: '공통 요건 또는 프로그램 요건 중 아직 충족하지 못한 항목이 있습니다.',
   pending:
     '일부 요건의 규칙 데이터가 아직 없어 최종 충족 여부를 판정하지 않았습니다. 미충족 항목이 없더라도 졸업 가능으로 보지 마세요.',
@@ -171,7 +171,7 @@ export default function ResultsView({
   return (
     <>
       <section className={styles.summaryCard} aria-labelledby="graduation-title" aria-live="polite">
-        <p className={styles.eyebrow}>최종 졸업 판정 · 가상 응답</p>
+        <p className={styles.eyebrow}>최종 졸업 판정</p>
         <h2 id="graduation-title" className={styles[summary.status]}>
           {summary.label}
         </h2>
