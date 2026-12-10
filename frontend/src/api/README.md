@@ -38,6 +38,7 @@ try {
 ## 파일
 
 - `client.ts`: `ApiClient` 인터페이스와 fetch 기반 실제 서버 클라이언트
+- `errorMessages.ts`: `describeApiError(error, 'parse' | 'evaluate')`. api-spec 에러 code별 화면 안내 문장, code 없는 응답은 기본 문장
 - `errors.ts`: `ApiError`와 에러 본문 변환. 400·413·500은 `{"detail": {"code","message"}}`, 422는 FastAPI 기본 `{"detail": [...]}` 배열
 - `mock.ts`: 같은 인터페이스의 가상 클라이언트. 과목·학점·요건은 모두 화면 개발용 가상 값입니다
 - `config.ts`: 환경변수 해석
