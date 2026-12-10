@@ -86,6 +86,102 @@ export function splitUnmatched(
   }
   return { liberal, other };
 }
+export const programShortLabels = { engineering: '공학', general: '일반' } as const;
+
+/** "남은 요건" 카드 하나. 미충족 항목만 담는다 */
+export interface RemainingItem {
+  key: string;
+  label: string;
+  /** '공학'·'일반'·'공통' */
+  scope: string;
+  /** 예: '3학점 부족', '1과목 부족', '아직 충족하지 않음' */
+  shortage: string;
+  /** 학점 영역이면 영역 결과(추천 과목 목록 포함) */
+  category: CreditCategory | null;
+}
+
+function creditShortage(item: CreditRequirement): string {
+  return item.remaining === null
+    ? '부족 학점 확인 필요'
+    : formatCredit(item.remaining) + '학점 부족';
+}
+
+function countShortage(item: CountRequirement): string {
+  return Math.max(item.required_count - item.completed_count, 0) + '과목 부족';
+}
+
+/** 공통 요건과 프로그램별 총학점·영역·과목 요건 중 미충족 항목을 화면 순서대로 모은다 */
+export function collectRemaining(result: EvaluationResult): RemainingItem[] {
+  const items: RemainingItem[] = [];
+  for (const item of result.common_requirements) {
+    if (item.status !== 'unmet') continue;
+    items.push({
+      key: 'common-' + item.id,
+      label: item.label,
+      scope: '공통',
+      shortage: hasCourseCount(item) ? countShortage(item) : '아직 충족하지 않음',
+      category: null,
+    });
+  }
+  for (const program of result.program_results) {
+    const scope = programShortLabels[program.program];
+    if (program.total.status === 'unmet') {
+      items.push({
+        key: program.program + '-total',
+        label: '총학점',
+        scope,
+        shortage: creditShortage(program.total),
+        category: null,
+      });
+    }
+    for (const category of program.categories) {
+      if (category.status !== 'unmet') continue;
+      items.push({
+        key: program.program + '-' + category.id,
+        label: category.label,
+        scope,
+        shortage: creditShortage(category),
+        category,
+      });
+    }
+    for (const group of program.course_groups) {
+      if (group.status !== 'unmet') continue;
+      items.push({
+        key: program.program + '-group-' + group.id,
+        label: group.label,
+        scope,
+        shortage: countShortage(group),
+        category: null,
+      });
+    }
+  }
+  return items;
+}
+
+/** 판정 보류 항목 수(공통 요건·총학점·영역·과목 요건) */
+export function countPending(result: EvaluationResult): number {
+  let count = result.common_requirements.filter((item) => item.status === 'pending').length;
+  for (const program of result.program_results) {
+    if (program.total.status === 'pending') count += 1;
+    count += program.categories.filter((item) => item.status === 'pending').length;
+    count += program.course_groups.filter((item) => item.status === 'pending').length;
+  }
+  return count;
+}
+
+/** 긴 추천 목록은 처음 몇 개만 보여 주고 '더 보기'로 펼친다 */
+export const CANDIDATE_PREVIEW_COUNT = 6;
+export function visibleCandidates<T>(items: readonly T[], expanded: boolean): T[] {
+  return expanded ? [...items] : items.slice(0, CANDIDATE_PREVIEW_COUNT);
+}
+
+/** 상태 글자 앞에 붙이는 기호. 색만으로 상태를 구분하지 않도록 쓴다 */
+export const statusGlyphs: Record<ResultStatus, string> = {
+  met: '✓',
+  unmet: '!',
+  pending: '…',
+};
+
 /** 단일 과목 필수 이수 그룹(과목 1개, 필요 1과목)인지. 개수·목록 대신 한 줄로 보여 줍니다. */
 export function isSingleCourseGroup(item: CountRequirement): boolean {
   return item.courses.length === 1 && item.required_count === 1;
