@@ -271,9 +271,17 @@ class _CreditRow:
     equivalent_course_ids: tuple[int, ...]
     classification: str  # 이수구분(앞뒤 공백 제거). 없으면 ""
     credits: float  # resolve_credits로 정한 학점
-    # 이 범위에서는 매칭 실패(모호 아님)지만 다른 프로그램 범위에서 매칭된 행. 제외 목록 과목은
-    # 그 범위의 과목 데이터에 있으므로, 여기서 매칭되지 않았다면 제외 과목이 아니다.
-    matched_elsewhere: bool = False
+    # 이 범위에서는 매칭 실패(모호 아님)지만 다른 프로그램 범위에서 매칭된 행의 과목 id
+    # (원래 과목 + 대체 대상). 비어 있으면 다른 범위에서도 확정하지 못한 행이다.
+    matched_elsewhere_ids: frozenset[int] = frozenset()
+
+    def unverified_against(self, exclude_ids) -> bool:
+        """제외 목록 과목인지 확인할 수 없는 행인지. 다른 범위에서 매칭된 과목이 제외 목록과
+        겹치지 않을 때만 확인된 것으로 본다."""
+        if self.course_id is not None:
+            return False
+        ids = self.matched_elsewhere_ids
+        return not ids or not ids.isdisjoint(exclude_ids)
 
     @property
     def candidates(self) -> tuple[int, ...]:
@@ -423,8 +431,7 @@ def _evaluate_categories(
                     owner[position] = (slot, credits)
             exclude_ids = member.get("exclude_course_ids")
             if exclude_ids and any(
-                recognized.credit_rows[position].course_id is None
-                and not recognized.credit_rows[position].matched_elsewhere
+                recognized.credit_rows[position].unverified_against(exclude_ids)
                 for position in contributions
             ):
                 warning = UNMATCHED_EXCLUDE_WARNING.format(label=label)
@@ -556,13 +563,14 @@ def _prepare(
     completed: list[EvaluationCourse],
     catalog: dict[int, int | None],
     include_planned: bool = False,
-    matched_elsewhere: frozenset[int] = frozenset(),
+    matched_ids: Mapping[int, frozenset[int]] | None = None,
 ) -> _Prepared:
     """성적·재수강·학점 정책을 적용해 인정 과목 id와 총학점을 구한다.
 
     include_planned면 성적이 없는 행을 인정 성적처럼 다룬다(`PLANNED_WARNING` 참고).
-    matched_elsewhere: 어느 프로그램 범위에서든 매칭된 행 index(`_CreditRow` 참고).
+    matched_ids: 행 index -> 어느 프로그램 범위에서든 매칭된 과목 id(대체 대상 포함).
     """
+    matched_ids = matched_ids or {}
     unmatched, excluded, warnings = [], [], []
     candidates = []
     for course in completed:
@@ -603,9 +611,11 @@ def _prepare(
                 equivalent_course_ids=tuple(course.equivalent_course_ids),
                 classification=(course.category or "").strip(),
                 credits=credits,
-                matched_elsewhere=course.course_id is None
-                and not course.ambiguous
-                and course.index in matched_elsewhere,
+                matched_elsewhere_ids=(
+                    matched_ids.get(course.index, frozenset())
+                    if course.course_id is None and not course.ambiguous
+                    else frozenset()
+                ),
             )
         )
     # 대체·인정 대상은 이수한 것으로 보되 학점은 원래 과목으로만 센다(위 합계).
@@ -648,16 +658,20 @@ def _merge_notices(per_program: dict[str, list[CourseNotice]]) -> list[CourseNot
     return merged
 
 
-def _unmatched_everywhere(
-    notices: list[CourseNotice], matched: frozenset[int]
+def _scope_unmatched(
+    program: str, notices: list[CourseNotice], engineering_matched: frozenset[int]
 ) -> list[CourseNotice]:
-    """매칭 실패 안내는 모든 프로그램 범위에서 매칭되지 않은 행만 남긴다(2026-12-10 결정).
+    """일반 범위의 "찾지 못함" 안내는 공학 범위에서 매칭된 행이면 뺀다(2026-12-10 결정).
 
     일반 범위의 과목 데이터에는 그 요건에 연결된 과목(제외 목록·대체 관계)만 있고 나머지는
     이수구분으로 판정하므로, 공학 범위에서 매칭된 행을 일반 기준 매칭 실패로 알리지 않는다.
-    모호(AMBIGUOUS_REASON) 안내는 범위별로 그대로 둔다.
+    반대 방향(공학 범위 안내)과 모호(AMBIGUOUS_REASON) 안내는 그대로 둔다.
     """
-    return [n for n in notices if n.reason != UNMATCHED_REASON or n.index not in matched]
+    if program != "general":
+        return notices
+    return [
+        n for n in notices if n.reason != UNMATCHED_REASON or n.index not in engineering_matched
+    ]
 
 
 def _merge_warnings(per_program: dict[str, list[str]]) -> list[str]:
@@ -703,11 +717,17 @@ def evaluate(
         raise ValueError(f"completed is missing programs: {', '.join(missing)}")
     by_program = {program: list(completed[program]) for program in programs}
     catalog = _catalog_credits(rule_bundle)
-    matched_any = frozenset(
-        row.index for rows in by_program.values() for row in rows if row.course_id is not None
+    matched_ids: dict[int, frozenset[int]] = {}
+    for rows in by_program.values():
+        for row in rows:
+            if row.course_id is not None:
+                ids = {row.course_id, *row.equivalent_course_ids}
+                matched_ids[row.index] = matched_ids.get(row.index, frozenset()) | ids
+    engineering_matched = frozenset(
+        row.index for row in by_program.get("engineering", []) if row.course_id is not None
     )
     prepared = {
-        program: _prepare(rows, catalog, include_planned, matched_any)
+        program: _prepare(rows, catalog, include_planned, matched_ids)
         for program, rows in by_program.items()
     }
 
@@ -746,7 +766,7 @@ def evaluate(
         program_results=results,
         unmatched_courses=_merge_notices(
             {
-                program: _unmatched_everywhere(item.unmatched, matched_any)
+                program: _scope_unmatched(program, item.unmatched, engineering_matched)
                 for program, item in prepared.items()
             }
         ),
