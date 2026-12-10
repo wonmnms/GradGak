@@ -91,6 +91,8 @@ docker compose exec backend python -m app.seed_official_credits
 docker compose exec backend python -m app.seed_official_ai_group
 docker compose exec backend python -m app.seed_official_common
 docker compose exec backend python -m app.seed_official_engineering
+docker compose exec backend python -m app.seed_official_course_numbers
+docker compose exec backend python -m app.seed_official_category_courses
 docker compose exec backend python -m app.show_rules --program engineering --sub-major ai
 ```
 
@@ -105,7 +107,7 @@ docker compose exec backend python -m app.show_rules --program engineering --sub
 ## 새 DB에서 재현
 
 빈 PostgreSQL DB를 향하도록 연결 정보를 설정하고 `alembic upgrade head`를 먼저 실행한다.
-위 공식 데이터 시드 4개는 같은 값을 재사용하므로 순차 재실행이 가능하다.
+위 공식 데이터 시드 6개는 같은 값을 재사용하므로 순차 재실행이 가능하다.
 이미 저장된 값과 충돌하면 전체 입력을 롤백하며 자동으로 덮어쓰지 않는다.
 테스트는 자체 트랜잭션을 롤백하므로 실제 학사자료를 삭제하지 않는다.
 
@@ -115,6 +117,6 @@ docker compose exec backend python -m app.show_rules --program engineering --sub
 프로그램별 규칙 조회 및 무결성 테스트를 구현했다.
 공식 초기 데이터는 원본 대조가 끝난 학점표·인공지능 과목 그룹·공통 비학점 요건,
 공학 필수 이수와 캡스톤 택1 및 수학·기초과학 하위 최소 학점, 일반프로그램 캡스톤설계 심사의
-근거 기록(이수내규)이다. 시드별 저장 개수는 [데이터 검증 기록](data-verification.md)을 따른다.
-전체 과목 인정표, 미확인 과목별 학점·학수번호 및 교양 세부 조건 등은 아직 보완해야 한다.
+근거 기록(이수내규), 2024학번 영역별 인정·제외 과목과 과목번호(AI 교차검증 포함)이다. 시드별 저장 개수는 [데이터 검증 기록](data-verification.md)을 따른다.
+대체 인정, 영역 목록 밖 과목의 학점·과목번호 및 교양 세부 조건 등은 아직 보완해야 한다.
 실제 졸업 판정 계산 및 API 연결은 백엔드 담당 영역이며 이번 DB 조회 모듈에 포함하지 않는다.
