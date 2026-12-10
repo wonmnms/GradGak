@@ -120,10 +120,22 @@ export default function UploadPage() {
               {error.retryable && <p>잠시 후 같은 파일로 다시 시도해 주세요.</p>}
             </div>
           )}
+          <div className={styles.actions}>
+            <span className={styles.status} aria-live="polite">
+              {busy
+                ? '파일을 분석하고 있습니다…'
+                : file
+                  ? '파일이 준비되었습니다.'
+                  : 'mhtml 또는 PDF 파일을 먼저 선택해 주세요.'}
+            </span>
+            <Button type="submit" disabled={!file || busy}>
+              {busy ? '분석 중…' : '이수내역 분석하기 →'}
+            </Button>
+          </div>
         </section>
-        <section className={styles.info} aria-labelledby="upload-howto-title">
-          <h2 id="upload-howto-title">권장: 성적조회 페이지를 mhtml로 저장하기</h2>
-          <ol>
+        <section className={styles.howto} aria-labelledby="upload-howto-title">
+          <h2 id="upload-howto-title">파일 준비: 성적조회 페이지를 mhtml로 저장하기 (권장)</h2>
+          <ol className={styles.steps}>
             <li>Chrome 또는 Edge에서 KLAS에 로그인해 성적조회 페이지를 엽니다.</li>
             <li>
               Ctrl+S(다른 이름으로 저장)를 누르고 파일 형식을 &quot;웹페이지, 단일
@@ -131,13 +143,13 @@ export default function UploadPage() {
             </li>
             <li>저장한 .mhtml 파일을 위에서 선택합니다.</li>
           </ol>
-          <p className={styles.muted}>
+          <p className={styles.note}>
             mhtml에는 학정번호가 들어 있어 과목을 번호로 찾습니다. 이수내역 PDF에는 학정번호가 없어
             과목명으로만 찾으므로, 다음 단계에서 직접 확인할 과목이 더 많을 수 있습니다.
             Safari·Firefox 저장본은 아직 지원하지 않습니다.
           </p>
         </section>
-        <section className={styles.info} aria-labelledby="upload-info-title">
+        <section className={styles.notes} aria-labelledby="upload-info-title">
           <h2 id="upload-info-title">업로드 전 확인</h2>
           <ul>
             <li>
@@ -153,18 +165,6 @@ export default function UploadPage() {
             )}
           </ul>
         </section>
-        <div className={styles.actions}>
-          <span className={styles.muted} aria-live="polite">
-            {busy
-              ? '파일을 분석하고 있습니다…'
-              : file
-                ? '파일이 준비되었습니다.'
-                : 'mhtml 또는 PDF 파일을 먼저 선택해 주세요.'}
-          </span>
-          <Button type="submit" disabled={!file || busy}>
-            {busy ? '분석 중…' : '이수내역 분석하기 →'}
-          </Button>
-        </div>
       </form>
     </div>
   );

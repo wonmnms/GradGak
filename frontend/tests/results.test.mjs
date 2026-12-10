@@ -15,6 +15,10 @@ import {
   remainingCoursesLabel,
   remainingLabel,
   countedCreditsLabel,
+  collectRemaining,
+  countPending,
+  CANDIDATE_PREVIEW_COUNT,
+  visibleCandidates,
 } from '../src/pages/ResultsPage/results.presentation.ts';
 const scenarios = [
   'pending',
@@ -478,4 +482,136 @@ test('과목 1개·필요 1과목 그룹만 한 줄 표시 대상이다', () => 
     false,
   );
   assert.equal(isSingleCourseGroup({ ...group, required_count: 2, courses: [course] }), false);
+});
+
+// ── 남은 요건 ─────────────────────────────────────────
+test('collectRemaining은 공통·총학점·영역·과목 요건의 미충족만 부족량과 함께 모은다', () => {
+  const remaining = [
+    { name: '자료구조', course_numbers: ['1234'], credits: 3, counted_credits: null },
+  ];
+  const result = evaluation(
+    'unmet',
+    [
+      programResult(
+        'engineering',
+        'unmet',
+        credit(133, 127, 'unmet'),
+        [
+          {
+            id: 'engineering_subject',
+            label: '공학주제',
+            ...credit(60, 57, 'unmet'),
+            remaining_courses: remaining,
+          },
+          { id: 'msc', label: '수리와자연', ...credit(30, 30, 'met'), remaining_courses: [] },
+          { id: 'p', label: '보류', ...credit(10, null, 'pending'), remaining_courses: [] },
+        ],
+        [capstone('unmet', 0)],
+      ),
+      programResult('general', 'met', credit(133, 133, 'met'), []),
+    ],
+    [
+      { id: 'thesis', label: "졸업논문(작품) '가' 판정", status: 'unmet' },
+      { id: 'topcit', label: 'TOPCIT 응시', status: 'met' },
+      {
+        ...capstone('unmet', 1),
+        id: 'sub_major_required',
+        label: '세부전공필수',
+        required_count: 3,
+      },
+    ],
+  );
+  const items = collectRemaining(result);
+  assert.deepEqual(
+    items.map((item) => [item.scope, item.label, item.shortage]),
+    [
+      ['공통', "졸업논문(작품) '가' 판정", '아직 충족하지 않음'],
+      ['공통', '세부전공필수', '2과목 부족'],
+      ['공학', '총학점', '6학점 부족'],
+      ['공학', '공학주제', '3학점 부족'],
+      ['공학', '캡스톤 택1', '1과목 부족'],
+    ],
+  );
+  assert.deepEqual(items[3].candidates, [
+    { ...remaining[0], detail: null, classification: '전선' },
+  ]);
+  assert.deepEqual(items[2].candidates, []);
+  assert.equal(countPending(result), 1);
+});
+test('공학·일반 총학점 부족량이 같으면 카드 하나로, 다르면 따로 보여 준다', () => {
+  const same = evaluation('unmet', [
+    programResult('engineering', 'unmet', credit(133, 130, 'unmet'), []),
+    programResult('general', 'unmet', credit(133, 130, 'unmet'), []),
+  ]);
+  assert.deepEqual(
+    collectRemaining(same).map((item) => [item.scope, item.label, item.shortage]),
+    [['공학·일반', '총학점', '3학점 부족']],
+  );
+  const differ = evaluation('unmet', [
+    programResult('engineering', 'unmet', credit(133, 130, 'unmet'), []),
+    programResult('general', 'unmet', credit(120, 110, 'unmet'), []),
+  ]);
+  assert.deepEqual(
+    collectRemaining(differ).map((item) => [item.scope, item.shortage]),
+    [
+      ['공학', '3학점 부족'],
+      ['일반', '10학점 부족'],
+    ],
+  );
+});
+test('과목 요건 카드는 아직 이수하지 않은 지정 과목을 응답에 있는 학점·이수구분으로 보여 준다', () => {
+  const group = {
+    id: 'required_capstone',
+    label: '산학협력캡스톤설계1·2 중 1과목',
+    status: 'unmet',
+    required_count: 1,
+    completed_count: 0,
+    courses: [
+      { course_code: null, name: '산학협력캡스톤설계1', completed: false },
+      { course_code: '7777', name: '산학협력캡스톤설계2', completed: false },
+      { course_code: null, name: '이미 들은 과목', completed: true },
+      { course_code: null, name: '정보 없는 과목', completed: false },
+    ],
+  };
+  const design = {
+    id: 'engineering_design',
+    label: '설계',
+    ...credit(12, 6, 'unmet'),
+    remaining_courses: [
+      { name: '산학협력캡스톤설계1', course_numbers: ['1111'], credits: 3, counted_credits: 3 },
+    ],
+  };
+  const engineering = programResult(
+    'engineering',
+    'unmet',
+    credit(133, 133, 'met'),
+    [design],
+    [group],
+  );
+  engineering.missing_required_courses = [
+    { course_code: '0000-0-7777-00', name: '산학협력캡스톤설계2', credits: 3, category: '전선' },
+  ];
+  const result = evaluation('unmet', [engineering]);
+  const card = collectRemaining(result).find((item) => item.label === group.label);
+  assert.deepEqual(
+    card.candidates.map((c) => [c.name, c.credits, c.classification, c.course_numbers]),
+    [
+      ['산학협력캡스톤설계1', 3, '전선', ['1111']],
+      ['산학협력캡스톤설계2', 3, '전선', ['7777']],
+      ['정보 없는 과목', null, null, []],
+    ],
+  );
+  assert.equal(card.candidates[0].detail, '설계 3학점');
+});
+test('모두 충족이면 남은 요건이 없다', () => {
+  const result = evaluation('met', [programResult('general', 'met', credit(133, 140, 'met'), [])]);
+  assert.deepEqual(collectRemaining(result), []);
+  assert.equal(countPending(result), 0);
+});
+test('추천 과목은 처음 6개만 보이고 펼치면 전부 보인다', () => {
+  const list = Array.from({ length: 9 }, (_, i) => i);
+  assert.equal(CANDIDATE_PREVIEW_COUNT, 6);
+  assert.deepEqual(visibleCandidates(list, false), [0, 1, 2, 3, 4, 5]);
+  assert.equal(visibleCandidates(list, true).length, 9);
+  assert.deepEqual(visibleCandidates([1, 2], false), [1, 2]);
 });

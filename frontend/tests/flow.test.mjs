@@ -18,10 +18,13 @@ import {
 } from '../src/context/evaluation.ts';
 import {
   evaluateWithPlan,
+  findPlannedCourse,
   findSuggestion,
   hasPlannedCourses,
   isPlannedCourse,
+  plannedCategoryFor,
   plannedCourseCode,
+  plannedCourseFromSuggestion,
   suggestionFields,
 } from '../src/context/plan.ts';
 import { comparePlan } from '../src/pages/ResultsPage/results.comparison.ts';
@@ -197,6 +200,53 @@ test('자동완성 과목을 고르면 KLAS 학정번호 형식의 학수번호�
   assert.match(fields.course_code, /^[0-9A-Za-z]{4}-[0-9A-Za-z]-9001-[0-9A-Za-z]{2}$/);
   assert.equal(suggestionFields(withoutNumber).course_code, null);
   assert.equal(plannedCourseCode('Z901'), '0000-0-Z901-00');
+});
+
+test('추천 과목의 이수구분은 추천이 나온 영역으로 정하고, 교필 과목은 전선으로 넣지 않는다', () => {
+  assert.equal(plannedCategoryFor('engineering_subject', '자료구조'), '전선');
+  assert.equal(plannedCategoryFor('engineering_design', '공학설계입문'), '전선');
+  for (const id of ['basic_math_science', 'basic_math', 'basic_science'])
+    assert.equal(plannedCategoryFor(id, '미적분학1'), '교선');
+  assert.equal(plannedCategoryFor('engineering_subject', 'C프로그래밍'), '교필');
+  assert.equal(plannedCategoryFor('engineering_subject', ' 스마트사회와인공지능 '), '교필');
+  // 모르는 영역은 추측하지 않는다
+  assert.equal(plannedCategoryFor('major_required', '자료구조'), null);
+});
+
+test('추천 과목을 검수 화면과 같은 형식의 수강 예정 행으로 만든다', () => {
+  const suggestion = {
+    name: '자료구조',
+    course_numbers: ['1234', '5678'],
+    credits: 3,
+    counted_credits: null,
+  };
+  assert.deepEqual(plannedCourseFromSuggestion(suggestion, '전선', 2026), {
+    year: 2026,
+    term: '1',
+    course_code: '0000-0-1234-00',
+    name: '자료구조',
+    category: '전선',
+    credits: 3,
+    grade: null,
+    is_retake: false,
+  });
+  assert.equal(
+    plannedCourseFromSuggestion({ ...suggestion, course_numbers: [] }, '전선', 2026).course_code,
+    null,
+  );
+  // 학점을 모르면 만들지 않는다
+  assert.equal(plannedCourseFromSuggestion({ ...suggestion, credits: null }, '전선'), null);
+});
+
+test('추천 과목과 같은 수강 예정 행은 과목번호나 과목명으로 찾고, 성적이 있는 행은 건너뛴다', () => {
+  const suggestion = { name: '자료구조', course_numbers: ['1234'] };
+  const done = { ...MOCK_COURSES[0], name: '자료구조', grade: 'A0', course_code: null };
+  const byNumber = { ...done, name: '자료구조(영어)', grade: null, course_code: '0000-0-1234-00' };
+  const byName = { ...done, grade: null, course_code: null };
+  assert.equal(findPlannedCourse([done], suggestion), -1);
+  assert.equal(findPlannedCourse([done, byNumber], suggestion), 1);
+  assert.equal(findPlannedCourse([done, byName], suggestion), 1);
+  assert.equal(findPlannedCourse([], suggestion), -1);
 });
 
 test('수강 예정 과목이 없으면 /evaluate를 한 번만, include_planned 없이 호출한다', async () => {

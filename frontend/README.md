@@ -50,5 +50,6 @@ Node.js 24 LTS 권장, 최소 22.13.0. 이 폴더에서 npm ci 후 npm run dev. 
 - AI 가상 응답은 지정 5과목 중 3과목 이수 시 충족이다. SW에는 세부전공필수 항목이 없다. 선택 과목의 미이수 후보를 개별 미이수 필수과목으로 표시하지 않는다.
 - 최종 판정은 서버 응답값을 사용한다. 확인 필요는 API status가 아니라 unmatched_courses가 있을 때의 표시 경고다. 과목의 0-based index는 화면에서 1번째부터 안내한다.
 - 테스트 시나리오: 미충족 / 충족 / 미매칭 과목 확인 / 일반 충족·공학 미충족 / 학점 충족·논문 미충족. 숫자·과목은 화면 테스트용이며 실제 학사 판정 규칙이나 실제 이수내역이 아니다.
-- ResultsPage.tsx는 결과 없음·공식 판정 아님 안내와 검수 복귀, ResultsView.tsx는 응답 표시, results.presentation.ts는 표시용 함수, results.mock.ts는 테스트용 가상 응답을 담당한다.
+- ResultsPage.tsx는 화면 순서(판정 → 남은 요건 → 수강 계획 비교 → 상세 → 참고 안내)와 추천 과목 추가·빼기 후 재판정, ResultsView.tsx는 판정·상세·안내 표시, RemainingSection.tsx는 남은 요건과 추천 과목, results.presentation.ts는 표시용 함수, results.mock.ts는 테스트용 가상 응답을 담당한다.
+- 글자 크기·색은 src/styles/variables.css의 변수(--font-size-_, --color-_)만 쓴다. 읽어야 하는 글자는 14px 이상, 글자색은 배경 대비 4.5:1 이상을 지킨다.
 - #26에서 실제 `/evaluate` 응답으로 교체했다. results.mock.ts의 시나리오는 화면에서 쓰지 않고 표시 함수 테스트(tests/results.test.mjs)의 고정 데이터로만 쓴다.
