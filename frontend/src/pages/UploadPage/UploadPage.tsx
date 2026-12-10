@@ -1,50 +1,43 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../../components/Button/Button';
 import { useDraft } from '../../context/useDraft';
-import type { TranscriptParseResponse } from '../../context/transcript';
+import { api, ApiError, apiConfig, describeApiError } from '../../api';
+import type { ErrorView } from '../../api';
 import styles from './UploadPage.module.css';
 
 const MAX_BYTES = 10 * 1024 * 1024;
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 
-function errorMessage(status: number, data: unknown): string {
-  if (data && typeof data === 'object' && 'detail' in data) {
-    const detail = (data as { detail: unknown }).detail;
-    if (detail && typeof detail === 'object' && 'message' in detail) {
-      const message = (detail as { message: unknown }).message;
-      if (typeof message === 'string') return message;
-    }
-  }
-  if (status === 413) return '파일이 너무 큽니다. 10 MiB 이하의 PDF를 선택해 주세요.';
-  if (status === 422) return 'KLAS 이수내역 PDF 파일 하나를 다시 선택해 주세요.';
-  return 'PDF를 읽지 못했습니다. KLAS에서 이수내역 원본 PDF를 다시 내려받아 시도해 주세요.';
-}
+const localError = (message: string): ErrorView => ({ message, guide: null, retryable: false });
 
 export default function UploadPage() {
   const navigate = useNavigate();
-  const { setTranscript } = useDraft();
+  const { loadTranscript } = useDraft();
   const fileRef = useRef<HTMLInputElement>(null);
+  const controllerRef = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ErrorView | null>(null);
+
+  // 화면을 떠나면 진행 중인 업로드를 취소한다.
+  useEffect(() => () => controllerRef.current?.abort(), []);
 
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0] ?? null;
-    setError('');
+    setError(null);
     setFile(null);
     if (!selected) return;
     if (
       !selected.name.toLowerCase().endsWith('.pdf') ||
       (selected.type && selected.type !== 'application/pdf')
     ) {
-      setError('PDF 형식의 KLAS 이수내역 파일만 선택할 수 있습니다.');
+      setError(localError('PDF 형식의 KLAS 이수내역 파일만 선택할 수 있습니다.'));
       event.target.value = '';
       return;
     }
     if (selected.size === 0 || selected.size > MAX_BYTES) {
-      setError('파일 크기는 0바이트보다 크고 10 MiB 이하여야 합니다.');
+      setError(localError('파일 크기는 0바이트보다 크고 10 MiB 이하여야 합니다.'));
       event.target.value = '';
       return;
     }
@@ -54,33 +47,19 @@ export default function UploadPage() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file || busy) return;
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setBusy(true);
-    setError('');
-    const data = new FormData();
-    data.append('file', file);
+    setError(null);
     try {
-      const response = await fetch(`${API_BASE}/transcripts/parse`, { method: 'POST', body: data });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setError(errorMessage(response.status, body));
-        return;
-      }
-      if (
-        !body ||
-        typeof body !== 'object' ||
-        !('courses' in body) ||
-        !Array.isArray(body.courses)
-      ) {
-        setError('서버의 응답 형식이 올바르지 않습니다. 관리자에게 문의해 주세요.');
-        return;
-      }
-      const result = body as TranscriptParseResponse;
-      setTranscript(result);
+      const parsed = await api.parseTranscript(file, { signal: controller.signal });
+      loadTranscript(parsed);
       navigate('/review');
-    } catch {
-      setError('서버에 연결할 수 없습니다. 백엔드가 실행 중인지 확인하고 다시 시도해 주세요.');
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.kind === 'aborted') return;
+      setError(describeApiError(caught, 'parse'));
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
 
@@ -139,11 +118,9 @@ export default function UploadPage() {
           {error && (
             <div className={styles.error} role="alert">
               <strong>업로드 실패</strong>
-              <p>{error}</p>
-              <p>
-                KLAS의 이수내역 페이지에서 텍스트를 선택할 수 있는 원본 PDF를 내려받아 주세요. 화면
-                캡처나 이미지 PDF는 지원하지 않습니다.
-              </p>
+              <p>{error.message}</p>
+              {error.guide && <p>{error.guide}</p>}
+              {error.retryable && <p>잠시 후 같은 파일로 다시 시도해 주세요.</p>}
             </div>
           )}
         </section>
@@ -153,6 +130,12 @@ export default function UploadPage() {
             <li>이수내역 PDF만 지원합니다. 공학인증점검표는 지원 대상이 아닙니다.</li>
             <li>PDF와 추출된 이수과목은 서버에 영구 저장하지 않습니다.</li>
             <li>파싱 결과가 틀릴 수 있으므로 다음 단계에서 과목을 꼭 검수해 주세요.</li>
+            {apiConfig.mode === 'mock' && (
+              <li>
+                지금은 가상 응답 모드입니다. 업로드한 PDF 내용과 관계없이 가상 과목 목록이
+                표시됩니다.
+              </li>
+            )}
           </ul>
         </section>
         <div className={styles.actions}>

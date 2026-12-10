@@ -1,10 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../../components/Button/Button';
+import { api, ApiError, describeApiError } from '../../api';
+import type { ErrorView } from '../../api';
 import { useDraft } from '../../context/useDraft';
-import { parseProgram } from '../../context/program';
-import type { Course } from '../../context/transcript';
+import { parseProgram, parseSubMajor } from '../../context/program';
+import {
+  SUPPORTED_ADMISSION_YEARS,
+  admissionYearOptions,
+  buildEvaluateRequest,
+  gradeOptionsFor,
+  missingInputs,
+} from '../../context/evaluation';
+import type { Course } from '../../types/api';
 import styles from './ReviewPage.module.css';
 
 type CourseForm = {
@@ -43,12 +52,28 @@ function validate(form: CourseForm): string | null {
   return null;
 }
 
+function parseBoolean(value: string): boolean | null {
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return null;
+}
+
+function booleanValue(value: boolean | null): string {
+  return value === null ? '' : String(value);
+}
+
 export default function ReviewPage() {
   const navigate = useNavigate();
-  const { transcript, setTranscript, draft, setDraftField } = useDraft();
+  const { transcript, setCourses, draft, setDraftField, setResult } = useDraft();
   const [editIndex, setEditIndex] = useState<number | null>(null);
   const [form, setForm] = useState<CourseForm>(toForm());
   const [formError, setFormError] = useState('');
+  const [evaluating, setEvaluating] = useState(false);
+  const [evaluateError, setEvaluateError] = useState<ErrorView | null>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+
+  // 화면을 떠나면 진행 중인 판정 요청을 취소한다.
+  useEffect(() => () => controllerRef.current?.abort(), []);
 
   if (!transcript) {
     return (
@@ -93,7 +118,7 @@ export default function ReviewPage() {
     const list = [...courses];
     if (editIndex === -1) list.push(next);
     else if (editIndex !== null) list[editIndex] = next;
-    setTranscript({ ...transcript, courses: list });
+    setCourses(list);
     setEditIndex(null);
     setFormError('');
   }
@@ -104,13 +129,29 @@ export default function ReviewPage() {
     setFormError('');
   };
   const totalCredits = courses.reduce((sum, c) => sum + c.credits, 0);
-  const hasProgram = parseProgram(draft.program) !== null;
-  const ready =
-    courses.length > 0 &&
-    hasProgram &&
-    ['software', 'ai'].includes(draft.subMajor) &&
-    ['true', 'false'].includes(draft.thesis) &&
-    ['true', 'false'].includes(draft.topcit);
+  const missing = missingInputs(draft, courses);
+  const request = buildEvaluateRequest(draft, courses);
+  const yearOptions = admissionYearOptions(transcript.admission_year);
+  const unsupportedYear =
+    draft.admissionYear !== null && !SUPPORTED_ADMISSION_YEARS.includes(draft.admissionYear);
+
+  async function evaluate() {
+    if (!request || evaluating) return;
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setEvaluating(true);
+    setEvaluateError(null);
+    try {
+      const evaluation = await api.evaluate(request, { signal: controller.signal });
+      setResult(evaluation);
+      navigate('/results');
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.kind === 'aborted') return;
+      setEvaluateError(describeApiError(caught, 'evaluate'));
+    } finally {
+      if (!controller.signal.aborted) setEvaluating(false);
+    }
+  }
 
   return (
     <div className={styles.page}>
@@ -191,10 +232,7 @@ export default function ReviewPage() {
                         type="button"
                         onClick={() => {
                           if (window.confirm(`'${c.name}' 과목을 삭제할까요?`)) {
-                            setTranscript({
-                              ...transcript,
-                              courses: courses.filter((_, idx) => idx !== i),
-                            });
+                            setCourses(courses.filter((_, idx) => idx !== i));
                             setEditIndex(null);
                           }
                         }}
@@ -272,12 +310,15 @@ export default function ReviewPage() {
               />
             </label>
             <label>
-              성적 (선택)
-              <input
-                value={form.grade}
-                onChange={(e) => updateForm('grade', e.target.value)}
-                placeholder="예: A0, P, F"
-              />
+              성적
+              <select value={form.grade} onChange={(e) => updateForm('grade', e.target.value)}>
+                <option value="">미확정 (수강 중·수강 예정)</option>
+                {gradeOptionsFor(form.grade).map((grade) => (
+                  <option key={grade} value={grade}>
+                    {grade}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className={styles.checkbox}>
               <input
@@ -306,21 +347,37 @@ export default function ReviewPage() {
         <p className={styles.muted}>KLAS PDF에 포함되지 않는 정보를 직접 선택해 주세요.</p>
         <div className={styles.editor}>
           <label>
+            입학년도
+            <select
+              value={draft.admissionYear ?? ''}
+              onChange={(e) =>
+                setDraftField('admissionYear', e.target.value ? Number(e.target.value) : null)
+              }
+            >
+              <option value="">선택하세요</option>
+              {yearOptions.map((year) => (
+                <option key={year} value={year}>
+                  {year}학번
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
             프로그램
             <select
               value={draft.program}
-              onChange={(e) => setDraftField('program', e.target.value)}
+              onChange={(e) => setDraftField('program', parseProgram(e.target.value) ?? '')}
             >
               <option value="">선택하세요</option>
-              <option value="공학">공학</option>
-              <option value="일반">일반</option>
+              <option value="engineering">공학</option>
+              <option value="general">일반</option>
             </select>
           </label>
           <label>
             세부전공
             <select
               value={draft.subMajor}
-              onChange={(e) => setDraftField('subMajor', e.target.value)}
+              onChange={(e) => setDraftField('subMajor', parseSubMajor(e.target.value) ?? '')}
             >
               <option value="">선택하세요</option>
               <option value="software">소프트웨어전공</option>
@@ -329,7 +386,10 @@ export default function ReviewPage() {
           </label>
           <label>
             졸업논문(작품) '가' 판정
-            <select value={draft.thesis} onChange={(e) => setDraftField('thesis', e.target.value)}>
+            <select
+              value={booleanValue(draft.thesisPassed)}
+              onChange={(e) => setDraftField('thesisPassed', parseBoolean(e.target.value))}
+            >
               <option value="">선택하세요</option>
               <option value="true">받음</option>
               <option value="false">받지 않음</option>
@@ -337,27 +397,47 @@ export default function ReviewPage() {
           </label>
           <label>
             TOPCIT 응시 여부
-            <select value={draft.topcit} onChange={(e) => setDraftField('topcit', e.target.value)}>
+            <select
+              value={booleanValue(draft.topcitTaken)}
+              onChange={(e) => setDraftField('topcitTaken', parseBoolean(e.target.value))}
+            >
               <option value="">선택하세요</option>
               <option value="true">응시함</option>
               <option value="false">응시하지 않음</option>
             </select>
           </label>
         </div>
+        <p className={styles.hint}>
+          {transcript.admission_year === null
+            ? 'PDF에서 입학년도를 읽지 못했습니다. 직접 선택해 주세요. '
+            : ''}
+          입학 시 기본값은 공학프로그램이며, 공학을 선택하면 공학·일반 요건을 함께 판정합니다.
+          {unsupportedYear && ' 현재는 2024학번 졸업요건만 판정할 수 있습니다.'}
+        </p>
       </section>
       <div className={styles.footer}>
         <Button variant="secondary" onClick={() => navigate('/upload')}>
           ← 다시 업로드
         </Button>
         <div className={styles.next}>
-          <p className={styles.muted}>
-            {ready
-              ? '입력값이 준비되었습니다. 실제 판정 API 연동은 후속 통합 작업에서 진행됩니다.'
-              : '과목 목록과 졸업요건 정보를 모두 입력해 주세요.'}
+          <p className={styles.muted} aria-live="polite">
+            {evaluating
+              ? '졸업요건을 판정하고 있습니다…'
+              : request
+                ? '입력값이 준비되었습니다. 판정 후에도 이 화면으로 돌아와 수정할 수 있습니다.'
+                : `다음 항목을 입력해 주세요: ${missing.join(', ')}`}
           </p>
-          <Button disabled title="실제 졸업요건 판정 API 연결 후 활성화됩니다.">
-            졸업요건 판정하기 →
+          <Button onClick={evaluate} disabled={!request || evaluating}>
+            {evaluating ? '판정 중…' : '졸업요건 판정하기 →'}
           </Button>
+          {evaluateError && (
+            <div className={styles.evaluateError} role="alert">
+              <strong>판정 실패</strong>
+              <p>{evaluateError.message}</p>
+              {evaluateError.guide && <p>{evaluateError.guide}</p>}
+              {evaluateError.retryable && <p>잠시 후 다시 시도해 주세요.</p>}
+            </div>
+          )}
         </div>
       </div>
     </div>

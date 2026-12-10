@@ -5,7 +5,6 @@ import type {
   EvaluationResult,
   ProgramResult,
   ResultStatus,
-  SubMajor,
 } from './result.types';
 
 export const statusLabels: Record<ResultStatus, string> = {
@@ -14,12 +13,6 @@ export const statusLabels: Record<ResultStatus, string> = {
   pending: '판정 보류',
 };
 
-export function parseSubMajor(value: string): SubMajor | null {
-  const normalized = value.trim().toLowerCase().replace(/\s+/g, '');
-  if (['ai', '인공지능', '인공지능전공'].includes(normalized)) return 'ai';
-  if (['sw', 'software', '소프트웨어', '소프트웨어전공'].includes(normalized)) return 'software';
-  return null;
-}
 export function hasCourseCount(item: CommonRequirement): item is CountRequirement {
   return 'required_count' in item && 'completed_count' in item && 'courses' in item;
 }

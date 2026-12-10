@@ -1,26 +1,42 @@
 import { createContext } from 'react';
-import type { TranscriptParseResponse } from './transcript';
+import type {
+  Course,
+  EvaluationResult,
+  Program,
+  SubMajor,
+  TranscriptParseResponse,
+} from '../types/api';
 
+/** 검수 화면에서 사용자가 직접 고르는 판정 입력값. 선택 전은 '' 또는 null */
 export interface DraftState {
-  program: string;
-  subMajor: string;
-  thesis: string;
-  topcit: string;
+  admissionYear: number | null;
+  program: Program | '';
+  subMajor: SubMajor | '';
+  thesisPassed: boolean | null;
+  topcitTaken: boolean | null;
 }
 
 export interface DraftContextValue {
   draft: DraftState;
-  setDraftField: (field: keyof DraftState, value: string) => void;
-  resetDraft: () => void;
+  setDraftField: <K extends keyof DraftState>(field: K, value: DraftState[K]) => void;
+  /** 업로드로 받은 파싱 결과. 검수 화면에서 courses를 수정한다 */
   transcript: TranscriptParseResponse | null;
-  setTranscript: (value: TranscriptParseResponse | null) => void;
+  /** 새 PDF 파싱 결과를 넣는다. 입학년도는 파싱 값으로 다시 채운다 */
+  loadTranscript: (value: TranscriptParseResponse) => void;
+  setCourses: (courses: Course[]) => void;
+  /** 마지막 /evaluate 응답. 입력이 바뀌면 지워서 이전 결과를 보여 주지 않는다 */
+  result: EvaluationResult | null;
+  setResult: (value: EvaluationResult | null) => void;
+  resetDraft: () => void;
 }
 
+// 입학 시 전원 공학프로그램이 기본값이다(일반 전환은 예외적인 경우).
 export const emptyDraft: DraftState = {
-  program: '',
+  admissionYear: null,
+  program: 'engineering',
   subMajor: '',
-  thesis: '',
-  topcit: '',
+  thesisPassed: null,
+  topcitTaken: null,
 };
 
 export const DraftContext = createContext<DraftContextValue | null>(null);

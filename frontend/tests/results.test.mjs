@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseProgram } from '../src/context/program.ts';
+import { parseProgram, parseSubMajor } from '../src/context/program.ts';
 import { combineStatus, getMockResults } from '../src/pages/ResultsPage/results.mock.ts';
 import {
   creditProgress,
@@ -8,7 +8,6 @@ import {
   getResultSummary,
   hasCourseCount,
   isMissingListUnsettled,
-  parseSubMajor,
   progressLabel,
   remainingLabel,
 } from '../src/pages/ResultsPage/results.presentation.ts';

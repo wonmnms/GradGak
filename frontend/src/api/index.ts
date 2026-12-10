@@ -6,6 +6,8 @@ import { createMockClient } from './mock.ts';
 export type { ApiClient, RequestOptions } from './client.ts';
 export { ApiError, VALIDATION_ERROR } from './errors.ts';
 export type { ApiErrorKind } from './errors.ts';
+export { describeApiError } from './errorMessages.ts';
+export type { ApiAction, ErrorView } from './errorMessages.ts';
 
 export const apiConfig = resolveApiConfig({
   VITE_API_MODE: import.meta.env.VITE_API_MODE,
