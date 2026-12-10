@@ -222,17 +222,23 @@ async function looksLikePdf(file: Blob): Promise<boolean> {
   return head === PDF_SIGNATURE;
 }
 
+/** 서버처럼 MIME 머리글(MIME-Version + multipart/related)이 있으면 mhtml로 본다(가상 판별). */
+async function looksLikeMhtml(file: Blob): Promise<boolean> {
+  const head = (await file.slice(0, 16 * 1024).text()).split(/\r?\n\r?\n/, 1)[0];
+  return /^MIME-Version:/im.test(head) && /^Content-Type:\s*multipart\/related/im.test(head);
+}
+
 export function createMockClient(options: MockClientOptions = {}): ApiClient {
   const delayMs = options.delayMs ?? 0;
   return {
     async parseTranscript(file: Blob, requestOptions?: RequestOptions) {
       await wait(delayMs, requestOptions?.signal);
-      if (!(await looksLikePdf(file))) {
+      if (!(await looksLikePdf(file)) && !(await looksLikeMhtml(file))) {
         throw new ApiError({
           kind: 'http',
           status: 400,
           code: 'NOT_PDF',
-          message: 'PDF 파일이 아니거나 열 수 없는 파일입니다. (가상 응답)',
+          message: 'PDF나 mhtml 파일이 아니거나 열 수 없는 파일입니다. (가상 응답)',
         });
       }
       const response: TranscriptParseResponse = {

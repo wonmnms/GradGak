@@ -487,8 +487,39 @@ def test_per_program_input_uses_own_scope_courses():
     eng, general = result.program_results
     assert {g.id: g.status for g in eng.course_groups}["required_a"] == STATUS_MET
     assert general.course_groups == []
+    # 한 범위에서라도 매칭되면 매칭 실패 안내에 넣지 않는다.
+    assert result.unmatched_courses == []
+
+
+def test_unmatched_in_every_scope_is_reported_once_without_scope_label():
+    bundle = make_bundle("engineering", "software")
+    row = EvaluationCourse(index=0, course_id=None, name="가상과목0", credits=3, grade="A0")
+    result = evaluate(bundle, {"engineering": [row], "general": [row]}, True, True)
+    assert [(n.index, n.reason) for n in result.unmatched_courses] == [
+        (0, evaluation.UNMATCHED_REASON)
+    ]
+
+
+def test_engineering_unmatched_notice_is_kept_even_if_general_matched():
+    """일반 범위 안내만 공학 매칭으로 뺀다. 공학 범위의 매칭 실패는 그대로 알린다."""
+    bundle = make_bundle("engineering", "software")
+    row = EvaluationCourse(index=0, course_id=None, name="가상과목0", credits=3, grade="A0")
+    result = evaluate(bundle, {"engineering": [row], "general": courses((11, 3, "A0"))}, True, True)
     assert [n.reason for n in result.unmatched_courses] == [
-        f"(일반프로그램 기준) {evaluation.UNMATCHED_REASON}"
+        f"(공학프로그램 기준) {evaluation.UNMATCHED_REASON}"
+    ]
+
+
+def test_ambiguity_is_still_reported_per_scope_when_matched_elsewhere():
+    bundle = make_bundle("engineering", "software")
+    ambiguous = EvaluationCourse(
+        index=0, course_id=None, name="가상과목0", credits=3, grade="A0", ambiguous=True
+    )
+    result = evaluate(
+        bundle, {"engineering": courses((11, 3, "A0")), "general": [ambiguous]}, True, True
+    )
+    assert [n.reason for n in result.unmatched_courses] == [
+        f"(일반프로그램 기준) {evaluation.AMBIGUOUS_REASON}"
     ]
 
 
@@ -786,6 +817,48 @@ def test_unmatched_row_in_category_with_exclude_list_warns(ambiguous):
     result = evaluate(bundle, completed, True, True)
     assert categories_of(result)["major"].earned == 3
     assert result.warnings.count(evaluation.UNMATCHED_EXCLUDE_WARNING.format(label="가상전공")) == 1
+
+
+@pytest.mark.parametrize(
+    ("ambiguous", "engineering_match", "warns"),
+    [
+        (False, (90, []), False),  # 다른 범위에서 제외 목록 밖 과목으로 매칭됨
+        (True, (90, []), True),  # 모호 행은 제외 과목 후보일 수 있음
+        (False, (91, []), True),  # 다른 범위에서 매칭된 과목이 제외 과목
+        (False, (90, [91]), True),  # 대체 대상이 제외 과목
+    ],
+)
+def test_exclude_list_warning_skips_rows_matched_in_another_scope(
+    ambiguous, engineering_match, warns
+):
+    """일반 범위에서 못 찾은 행은 공학 범위에서 매칭된 과목(대체 대상 포함)이 이 영역의 제외
+    목록 밖일 때만 경고하지 않는다. 겹치거나 확인할 수 없으면 경고한다.
+    """
+    course_id, equivalents = engineering_match
+    exclude = _category(
+        "major",
+        3,
+        "classification",
+        label="가상전공",
+        classifications=["전선"],
+        exclude_course_ids=[91],
+    )
+    bundle = category_bundle([exclude], program="engineering")
+    general_row = EvaluationCourse(
+        index=0,
+        course_id=None,
+        name="가상과목",
+        credits=3,
+        grade="A0",
+        category="전선",
+        ambiguous=ambiguous,
+    )
+    engineering_rows = classified((course_id, 3, "A0", "교선", False, equivalents))
+    completed = {"engineering": engineering_rows, "general": [general_row]}
+    result = evaluate(bundle, completed, True, True)
+    warning = evaluation.UNMATCHED_EXCLUDE_WARNING.format(label="가상전공")
+    assert any(warning in w for w in result.warnings) is warns
+    assert categories_of(result, 1)["major"].earned == 3
 
 
 def test_unmatched_row_without_exclude_list_does_not_warn():

@@ -17,7 +17,7 @@
 ### 구현됨
 
 - 프로그램(공학/일반)·세부전공 선택 (2024학번 소프트웨어학부)
-- KLAS 이수내역 PDF 업로드 및 이수과목 검수·수정
+- KLAS 성적조회 mhtml(권장, 학정번호로 과목 매칭) 또는 이수내역 PDF 업로드 및 이수과목 검수·수정. 데모용 가상 샘플은 [samples/](samples/README.md)
 - 졸업학점 계산과 영역별(전공·교양·공학주제·설계·수리와자연 등) 학점 판정
 - 졸업요건 충족 여부 분석 (공학·일반 프로그램, 세부전공필수, 졸업논문, TOPCIT)
 - 부족한 학점 및 요건 표시, 필수 미이수 과목 안내
@@ -159,7 +159,7 @@ http://localhost:5173 에서 확인한다. 기본 경로는 /upload이며 /revie
 3. 프론트를 실제 서버 모드로 실행: `frontend/.env.example`을 `frontend/.env`로 복사해 `VITE_API_MODE=http`로 바꾼 뒤 `cd frontend && npm ci && npm run dev`
 
 4. 수동 확인 (http://localhost:5173)
-   1. KLAS 이수내역 PDF 업로드
+   1. KLAS 성적조회 페이지를 "웹페이지, 단일 파일(.mhtml)"로 저장한 파일(권장) 또는 이수내역 PDF 업로드. 개인 자료 없이 확인하려면 [`samples/`](samples/README.md)의 가상 mhtml을 쓴다(성적이 빈 수강 중 과목은 수강 예정으로 시뮬레이션된다)
    2. 검수 화면에서 과목 확인, 입학년도·프로그램·세부전공·졸업논문·TOPCIT 선택 후 판정 → 결과 화면
    3. 검수 화면으로 돌아가 "수강 예정 과목 추가"로 과목을 고르고(자동완성) 이수구분을 정한 뒤 다시 판정
    4. 결과 화면 위쪽에서 현재 상태와 수강 후 예상 결과 비교, 아래 상세 결과는 버튼으로 전환
@@ -198,7 +198,7 @@ API 서버는 `backend`에서 `..\.venv\Scripts\python.exe -m uvicorn app.main:a
 
 ### KLAS PDF 파서
 
-`POST /transcripts/parse`는 KLAS 이수내역 PDF를 과목 목록으로 변환한다.
+`POST /transcripts/parse`는 KLAS 이수내역 PDF 또는 성적조회 페이지 mhtml(Chrome·Edge 저장)을 과목 목록으로 변환한다.
 요청·응답은 [API 명세](docs/api-spec.md#post-transcriptsparse), 지원하는 PDF 구조·제한사항과 로컬 검증 절차는 [파서 테스트 안내](backend/tests/README.md)를 참고한다.
 
 ### 과목 매칭 서비스 (#16)

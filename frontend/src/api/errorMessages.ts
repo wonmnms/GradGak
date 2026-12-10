@@ -3,6 +3,9 @@ import { ApiError, VALIDATION_ERROR } from './errors.ts';
 
 export type ApiAction = 'parse' | 'evaluate';
 
+/** 업로드한 파일 형식. parse 오류 안내를 형식에 맞게 고를 때 쓴다. */
+export type UploadKind = 'pdf' | 'mhtml';
+
 export interface ErrorView {
   /** 화면에 보여 줄 주 문장 */
   message: string;
@@ -41,6 +44,28 @@ const PARSE_MESSAGES: Record<string, CodeMessage> = {
   },
 };
 
+// mhtml로 올렸을 때 PARSE_MESSAGES 대신 쓰는 안내. 없는 code는 PARSE_MESSAGES를 따른다.
+const MHTML_SAVE_GUIDE =
+  'KLAS 성적조회 페이지를 Chrome·Edge에서 열고 [다른 이름으로 저장] → 파일 형식 "웹페이지, 단일 파일(*.mhtml)"로 다시 저장해 주세요.';
+
+const MHTML_PARSE_MESSAGES: Record<string, CodeMessage> = {
+  NOT_PDF: {
+    message: 'mhtml(웹페이지, 단일 파일) 형식으로 읽을 수 없는 파일입니다.',
+    guide: `${MHTML_SAVE_GUIDE} "웹페이지, HTML만"이나 "전체"로 저장한 파일, Safari·Firefox 저장본은 지원하지 않습니다.`,
+  },
+  TABLE_NOT_FOUND: {
+    message:
+      'mhtml에서 성적조회 학기 표를 찾지 못했습니다. KLAS 성적조회 페이지를 저장한 파일인지 확인해 주세요.',
+    guide: `학기별 성적 표가 화면에 모두 펼쳐진 상태에서 저장해야 합니다. ${MHTML_SAVE_GUIDE}`,
+  },
+  FILE_TOO_LARGE: {
+    message: '파일이 너무 큽니다. 10 MiB 이하의 mhtml을 선택해 주세요.',
+  },
+  [VALIDATION_ERROR]: {
+    message: '업로드 요청 형식이 올바르지 않습니다. mhtml 파일 1개를 다시 선택해 주세요.',
+  },
+};
+
 const EVALUATE_MESSAGES: Record<string, CodeMessage> = {
   UNSUPPORTED_ADMISSION_YEAR: {
     message: '선택한 입학년도의 졸업요건은 아직 지원하지 않습니다.',
@@ -58,12 +83,22 @@ const EVALUATE_MESSAGES: Record<string, CodeMessage> = {
 
 const UNKNOWN_MESSAGE = '알 수 없는 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
 
-export function describeApiError(error: unknown, action: ApiAction): ErrorView {
+export function describeApiError(
+  error: unknown,
+  action: ApiAction,
+  uploadKind: UploadKind = 'pdf',
+): ErrorView {
   if (!(error instanceof ApiError)) {
     return { message: UNKNOWN_MESSAGE, guide: null, retryable: true };
   }
-  const table = action === 'parse' ? PARSE_MESSAGES : EVALUATE_MESSAGES;
-  const known = Object.hasOwn(table, error.code) ? table[error.code] : undefined;
+  const tables =
+    action === 'evaluate'
+      ? [EVALUATE_MESSAGES]
+      : uploadKind === 'mhtml'
+        ? [MHTML_PARSE_MESSAGES, PARSE_MESSAGES]
+        : [PARSE_MESSAGES];
+  const table = tables.find((candidate) => Object.hasOwn(candidate, error.code));
+  const known = table?.[error.code];
   if (known) {
     return { message: known.message, guide: known.guide ?? null, retryable: error.retryable };
   }

@@ -251,14 +251,15 @@ def test_general_returns_general_result_only(client):
 
 
 @pytest.mark.parametrize(
-    ("program", "expected_queries", "unmatched_reason"),
+    ("program", "expected_queries", "unmatched_reasons"),
     [
-        ("engineering", 2, "(일반프로그램 기준) " + evaluation.UNMATCHED_REASON),
-        ("general", 1, evaluation.UNMATCHED_REASON),
+        # 공학 범위에서 매칭된 과목은 일반 범위에서 못 찾아도 매칭 실패로 알리지 않는다.
+        ("engineering", 2, []),
+        ("general", 1, [evaluation.UNMATCHED_REASON]),
     ],
 )
 def test_evaluate_reads_each_requirement_scope_once(
-    client, program, expected_queries, unmatched_reason
+    client, program, expected_queries, unmatched_reasons
 ):
     session = app.dependency_overrides[get_db]()
     # 연도나 세부전공 조건이 빠지면 같은 프로그램에서 두 범위 이상이 조회된다.
@@ -284,8 +285,8 @@ def test_evaluate_reads_each_requirement_scope_once(
 
     assert response.status_code == 200
     assert len(requirement_queries) == expected_queries
-    [unmatched] = response.json()["unmatched_courses"]
-    assert unmatched["reason"] == unmatched_reason
+    reasons = [row["reason"] for row in response.json()["unmatched_courses"]]
+    assert reasons == unmatched_reasons
 
 
 def test_ai_sub_major_required_met(client):
@@ -345,14 +346,9 @@ def test_engineering_only_course_counts_for_engineering_not_general(client):
     engineering, general = body["program_results"]
     assert _group(engineering, "eng_only")["completed_count"] == 1
     assert general["course_groups"] == []
-    # 일반 범위에서는 찾지 못했으므로 일반 기준 안내가 붙는다. 총학점은 둘 다 요청 학점으로 센다.
-    assert body["unmatched_courses"] == [
-        {
-            "index": 0,
-            "name": "가상공학전용",
-            "reason": "(일반프로그램 기준) " + evaluation.UNMATCHED_REASON,
-        }
-    ]
+    # 일반 범위에서는 찾지 못했지만 공학 범위에서 매칭됐으므로 매칭 실패로 알리지 않는다
+    # (모든 범위에서 매칭되지 않은 과목만 안내). 총학점은 둘 다 요청 학점으로 센다.
+    assert body["unmatched_courses"] == []
     assert [row["total"]["earned"] for row in body["program_results"]] == [3, 3]
 
 

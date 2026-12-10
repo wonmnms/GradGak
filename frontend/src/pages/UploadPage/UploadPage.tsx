@@ -6,8 +6,7 @@ import { useDraft } from '../../context/useDraft';
 import { api, ApiError, apiConfig, describeApiError } from '../../api';
 import type { ErrorView } from '../../api';
 import styles from './UploadPage.module.css';
-
-const MAX_BYTES = 10 * 1024 * 1024;
+import { checkTranscriptFile, TRANSCRIPT_ACCEPT, transcriptFileKind } from './transcriptFile';
 
 const localError = (message: string): ErrorView => ({ message, guide: null, retryable: false });
 
@@ -28,21 +27,16 @@ export default function UploadPage() {
     setError(null);
     setFile(null);
     if (!selected) return;
-    if (
-      !selected.name.toLowerCase().endsWith('.pdf') ||
-      (selected.type && selected.type !== 'application/pdf')
-    ) {
-      setError(localError('PDF 형식의 KLAS 이수내역 파일만 선택할 수 있습니다.'));
-      event.target.value = '';
-      return;
-    }
-    if (selected.size === 0 || selected.size > MAX_BYTES) {
-      setError(localError('파일 크기는 0바이트보다 크고 10 MiB 이하여야 합니다.'));
+    const checked = checkTranscriptFile(selected);
+    if (!checked.ok) {
+      setError(localError(checked.message));
       event.target.value = '';
       return;
     }
     setFile(selected);
   }
+
+  const kind = file ? transcriptFileKind(file.name, file.type) : null;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,7 +51,7 @@ export default function UploadPage() {
       navigate('/review');
     } catch (caught) {
       if (caught instanceof ApiError && caught.kind === 'aborted') return;
-      setError(describeApiError(caught, 'parse'));
+      setError(describeApiError(caught, 'parse', kind ?? 'pdf'));
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -69,24 +63,27 @@ export default function UploadPage() {
         <p className={styles.eyebrow}>STEP 01 / 이수내역 등록</p>
         <h1>KLAS 이수내역 업로드</h1>
         <p className={styles.muted}>
-          이수내역 PDF를 업로드하면 과목을 추출하고, 다음 단계에서 직접 확인할 수 있습니다.
+          KLAS 성적조회 페이지를 저장한 파일(.mhtml)을 업로드하면 과목을 추출하고, 다음 단계에서
+          직접 확인할 수 있습니다. 이수내역 PDF도 받습니다.
         </p>
       </div>
       <form onSubmit={onSubmit}>
         <section className={styles.card} aria-labelledby="upload-title">
           <div className={styles.cardHeading}>
             <div>
-              <h2 id="upload-title">이수내역 PDF 선택</h2>
-              <p className={styles.muted}>KLAS에서 내려받은 원본 PDF 파일 1개를 준비해 주세요.</p>
+              <h2 id="upload-title">성적조회 파일 선택</h2>
+              <p className={styles.muted}>
+                성적조회 mhtml(권장) 또는 이수내역 PDF 파일 1개를 준비해 주세요.
+              </p>
             </div>
-            <span className={styles.badge}>PDF · 최대 10 MiB</span>
+            <span className={styles.badge}>mhtml · PDF · 최대 10 MiB</span>
           </div>
           <input
             ref={fileRef}
             className={styles.hiddenFile}
             id="transcript-file"
             type="file"
-            accept=".pdf,application/pdf"
+            accept={TRANSCRIPT_ACCEPT}
             onChange={onFileChange}
             disabled={busy}
             aria-describedby="file-help"
@@ -95,11 +92,11 @@ export default function UploadPage() {
             <span className={styles.fileIcon} aria-hidden="true">
               ↑
             </span>
-            <strong>{file ? file.name : '클릭해서 PDF 파일 선택하기'}</strong>
+            <strong>{file ? file.name : '클릭해서 mhtml 또는 PDF 파일 선택하기'}</strong>
             <span id="file-help">
               {file
                 ? `${(file.size / 1024 / 1024).toFixed(2)} MiB · 선택됨`
-                : '확장자 .pdf · 최대 10 MiB'}
+                : '확장자 .mhtml(권장) 또는 .pdf · 최대 10 MiB'}
             </span>
           </label>
           {file && (
@@ -124,15 +121,33 @@ export default function UploadPage() {
             </div>
           )}
         </section>
+        <section className={styles.info} aria-labelledby="upload-howto-title">
+          <h2 id="upload-howto-title">권장: 성적조회 페이지를 mhtml로 저장하기</h2>
+          <ol>
+            <li>Chrome 또는 Edge에서 KLAS에 로그인해 성적조회 페이지를 엽니다.</li>
+            <li>
+              Ctrl+S(다른 이름으로 저장)를 누르고 파일 형식을 &quot;웹페이지, 단일
+              파일(*.mhtml)&quot;로 골라 저장합니다.
+            </li>
+            <li>저장한 .mhtml 파일을 위에서 선택합니다.</li>
+          </ol>
+          <p className={styles.muted}>
+            mhtml에는 학정번호가 들어 있어 과목을 번호로 찾습니다. 이수내역 PDF에는 학정번호가 없어
+            과목명으로만 찾으므로, 다음 단계에서 직접 확인할 과목이 더 많을 수 있습니다.
+            Safari·Firefox 저장본은 아직 지원하지 않습니다.
+          </p>
+        </section>
         <section className={styles.info} aria-labelledby="upload-info-title">
           <h2 id="upload-info-title">업로드 전 확인</h2>
           <ul>
-            <li>이수내역 PDF만 지원합니다. 공학인증점검표는 지원 대상이 아닙니다.</li>
-            <li>PDF와 추출된 이수과목은 서버에 영구 저장하지 않습니다.</li>
+            <li>
+              성적조회 mhtml과 이수내역 PDF만 지원합니다. 공학인증점검표는 지원 대상이 아닙니다.
+            </li>
+            <li>올린 파일과 추출된 이수과목은 서버에 영구 저장하지 않습니다.</li>
             <li>파싱 결과가 틀릴 수 있으므로 다음 단계에서 과목을 꼭 검수해 주세요.</li>
             {apiConfig.mode === 'mock' && (
               <li>
-                지금은 가상 응답 모드입니다. 업로드한 PDF 내용과 관계없이 가상 과목 목록이
+                지금은 가상 응답 모드입니다. 업로드한 파일 내용과 관계없이 가상 과목 목록이
                 표시됩니다.
               </li>
             )}
@@ -141,10 +156,10 @@ export default function UploadPage() {
         <div className={styles.actions}>
           <span className={styles.muted} aria-live="polite">
             {busy
-              ? 'PDF를 분석하고 있습니다…'
+              ? '파일을 분석하고 있습니다…'
               : file
                 ? '파일이 준비되었습니다.'
-                : 'PDF 파일을 먼저 선택해 주세요.'}
+                : 'mhtml 또는 PDF 파일을 먼저 선택해 주세요.'}
           </span>
           <Button type="submit" disabled={!file || busy}>
             {busy ? '분석 중…' : '이수내역 분석하기 →'}
