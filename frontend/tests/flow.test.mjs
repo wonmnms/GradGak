@@ -17,6 +17,7 @@ import {
   missingInputs,
 } from '../src/context/evaluation.ts';
 import {
+  defaultPlannedSemester,
   evaluateWithPlan,
   findPlannedCourse,
   findSuggestion,
@@ -220,7 +221,7 @@ test('추천 과목을 검수 화면과 같은 형식의 수강 예정 행으로
     credits: 3,
     counted_credits: null,
   };
-  assert.deepEqual(plannedCourseFromSuggestion(suggestion, '전선', 2026), {
+  assert.deepEqual(plannedCourseFromSuggestion(suggestion, '전선', { year: 2026, term: '1' }), {
     year: 2026,
     term: '1',
     course_code: '0000-0-1234-00',
@@ -231,7 +232,10 @@ test('추천 과목을 검수 화면과 같은 형식의 수강 예정 행으로
     is_retake: false,
   });
   assert.equal(
-    plannedCourseFromSuggestion({ ...suggestion, course_numbers: [] }, '전선', 2026).course_code,
+    plannedCourseFromSuggestion({ ...suggestion, course_numbers: [] }, '전선', {
+      year: 2026,
+      term: '1',
+    }).course_code,
     null,
   );
   // 학점을 모르면 만들지 않는다
@@ -320,4 +324,30 @@ test('시뮬레이션 요청 하나라도 실패하면 결과를 일부만 돌�
     evaluateWithPlan(client, buildEvaluateRequest(completeDraft, MOCK_COURSES)),
     (error) => error instanceof ApiError && error.kind === 'network',
   );
+});
+
+test('수강 예정 기본 학기: 성적이 빈 가장 늦은 정규 학기, 없으면 마지막 정규 학기의 다음', () => {
+  const row = (year, term, grade) => ({ year, term, grade });
+  // 빈 학기가 있으면 그중 가장 늦은 학기(성적 있는 행이 섞인 학기는 제외)
+  assert.deepEqual(
+    defaultPlannedSemester([
+      row(2025, '1', 'A'),
+      row(2025, '2', null),
+      row(2026, '1', null),
+      row(2026, '1', 'B'),
+    ]),
+    { year: 2025, term: '2' },
+  );
+  // 빈 학기가 없으면 마지막 정규 학기의 다음 학기. 계절학기는 건너뛴다
+  assert.deepEqual(defaultPlannedSemester([row(2025, '1', 'A'), row(2025, 'winter', 'A')]), {
+    year: 2025,
+    term: '2',
+  });
+  assert.deepEqual(defaultPlannedSemester([row(2025, '2', 'A'), row(2025, 'summer', null)]), {
+    year: 2026,
+    term: '1',
+  });
+  // 정규 학기가 없으면 null
+  assert.equal(defaultPlannedSemester([]), null);
+  assert.equal(defaultPlannedSemester([row(2025, 'summer', 'A')]), null);
 });

@@ -4,7 +4,11 @@ import Button from '../../components/Button/Button';
 import { api, ApiError, apiConfig, describeApiError } from '../../api';
 import { useDraft } from '../../context/useDraft';
 import { buildEvaluateRequest } from '../../context/evaluation';
-import { evaluateWithPlan, plannedCourseFromSuggestion } from '../../context/plan';
+import {
+  defaultPlannedSemester,
+  evaluateWithPlan,
+  plannedCourseFromSuggestion,
+} from '../../context/plan';
 import type { Course } from '../../types/api';
 import PlanComparisonView from './PlanComparisonView';
 import RemainingSection from './RemainingSection';
@@ -78,7 +82,11 @@ export default function ResultsPage() {
   }
 
   const addPlanned = (course: RemainingCourse, category: string) => {
-    const planned = plannedCourseFromSuggestion(course, category);
+    const planned = plannedCourseFromSuggestion(
+      course,
+      category,
+      defaultPlannedSemester(courses) ?? undefined,
+    );
     if (!planned) return;
     void reevaluate(
       [...courses, planned],

@@ -15,6 +15,7 @@ import {
 } from '../../context/evaluation';
 import {
   CATEGORY_OPTIONS,
+  defaultPlannedSemester,
   evaluateWithPlan,
   findSuggestion,
   hasPlannedCourses,
@@ -197,7 +198,13 @@ export default function ReviewPage() {
   const openPlannedEditor = () => {
     setEditIndex(-1);
     setPlannedMode(true);
-    setForm({ ...toForm(undefined, new Date().getFullYear()), category: '', grade: '' });
+    const semester = defaultPlannedSemester(courses);
+    setForm({
+      ...toForm(undefined, semester?.year ?? new Date().getFullYear()),
+      term: semester?.term ?? '1',
+      category: '',
+      grade: '',
+    });
     setFormError('');
     setEditorOpenCount((count) => count + 1);
     void loadSuggestions();

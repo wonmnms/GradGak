@@ -79,7 +79,11 @@ export function VerdictHero({
       aria-live="polite"
     >
       <p className={styles.heroEyebrow}>
-        {simulation ? '최종 졸업 판정 · 현재 기준' : '최종 졸업 판정'}
+        {headline.progress
+          ? '졸업까지 남은 것'
+          : simulation
+            ? '최종 졸업 판정 · 현재 기준'
+            : '최종 졸업 판정'}
       </p>
       <h2
         id="graduation-title"
@@ -158,7 +162,11 @@ export function VerdictHero({
               <dd>
                 <strong>{progress.completedSemesters}학기</strong>
                 <span> / {STANDARD_SEMESTERS}학기</span>
-                {progress.inProgress && <span className={styles.factAfter}>수강 중 1학기</span>}
+                {progress.plannedSemesters > 0 && (
+                  <span className={styles.factAfter}>
+                    수강 중·예정 {progress.plannedSemesters}학기
+                  </span>
+                )}
               </dd>
             </div>
             <div>
