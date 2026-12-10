@@ -75,6 +75,16 @@ def test_nested_credits_are_returned_as_subconditions(engineering_db):
     assert categories["basic_math"]["parent_code"] == "basic_math_science"
     assert categories["basic_science"]["parent_code"] == "basic_math_science"
     assert categories["engineering_design"]["parent_code"] == "engineering_subject"
+    # 공학 영역은 과목 목록 방식이지만 목록이 아직 없어 판정 보류로 남는다(#53).
+    codes = ("basic_math_science", "basic_math", "basic_science", "engineering_subject")
+    assert {categories[code]["count_method"] for code in codes} == {"course_list"}
+    assert (categories["basic_math"]["label"], categories["basic_science"]["label"]) == (
+        "수학",
+        "기초과학",
+    )
+    assert all(not categories[code]["include_courses"] for code in codes)
+    assert {f"engineering:{code}" for code in codes} <= set(bundle["pending_data"])
+    assert bundle["data_complete"] is False
 
 
 def _general_requirement(session, sub_major="software"):

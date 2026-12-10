@@ -47,8 +47,26 @@ def test_bundle_separates_program_rules_and_returns_common_rules_once(rules_db, 
         )
         assert group["min_courses"] == 3
         assert len(group["courses"]) == 5
-    assert bundle["data_complete"] is False
-    assert bundle["pending_data"]
+    # pending_data는 판정할 수 없는 영역에서 파생한다. 공학 영역은 인정 과목 목록이 없어
+    # 보류이고, 일반 영역(교양 묶음·전공)은 이수구분 합산이라 판정할 수 있다.
+    if program == "engineering":
+        assert bundle["data_complete"] is False
+        assert {
+            "engineering:basic_math_science",
+            "engineering:engineering_subject",
+            "engineering:engineering_design",
+        } <= set(bundle["pending_data"])
+        assert all(code.startswith("engineering:") for code in bundle["pending_data"])
+    else:
+        assert bundle["data_complete"] is True
+        assert bundle["pending_data"] == []
+    general = bundle["program_results"][-1]
+    categories = {row["code"]: row for row in general["categories"]}
+    assert categories["major"]["classifications"] == ["전필", "전선"]
+    assert categories["balanced_general"]["allowed_course_credits"] == [3, 4]
+    assert {categories[code]["pool_code"] for code in ("required_general", "balanced_general")} == {
+        "general_education"
+    }
 
 
 def test_unknown_program_is_not_treated_as_general(rules_db):

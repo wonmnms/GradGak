@@ -177,7 +177,7 @@ export function getMockResults(
         : [],
     pending_data:
       scenario === 'pending' || scenario === 'pending-unmet'
-        ? ['program_credit_mappings_and_category_course_lists']
+        ? ['engineering:engineering_subject']
         : [],
     warnings:
       scenario === 'pending' || scenario === 'pending-unmet'
