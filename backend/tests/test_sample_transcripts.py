@@ -151,3 +151,116 @@ def test_in_progress_ai(client):
     current_total = _program(body, "engineering")["total"]["earned"]
     planned_credits = sum(c.credits for c in current if c.name != "데이터베이스")
     assert _program(simulated, "engineering")["total"]["earned"] == current_total + planned_credits
+
+
+def _group(body, program, group_id):
+    return next(row for row in _program(body, program)["course_groups"] if row["id"] == group_id)
+
+
+def _semesters(result):
+    return sorted({(c.year, c.term) for c in result.courses})
+
+
+def _assert_required_groups(body, *, capstone):
+    """필수 이수 5과목은 충족이고, 캡스톤 택1만 샘플마다 다르다."""
+    for group in _program(body, "engineering")["course_groups"]:
+        expected = capstone if group["id"] == "required_capstone" else "met"
+        assert group["status"] == expected, group["id"]
+
+
+def test_year2_done_software(client):
+    result = _parse("sample_year2_done_software.mhtml")
+    assert result.parse_warnings == []
+    assert _semesters(result) == [(2024, "1"), (2024, "2"), (2025, "1"), (2025, "2")]
+    body = _evaluate(client, result.courses)
+    assert body["graduation_status"] == "unmet"
+    for program in ("engineering", "general"):
+        total = _program(body, program)["total"]
+        assert (total["required"], total["earned"], total["status"]) == (133, 72, "unmet")
+        assert _program(body, program)["status"] == "unmet"
+        assert _category(body, program, "general_education")["status"] == "met"
+    assert _numbers(_category(body, "engineering", "engineering_design")) == (12, 7, 5, "unmet")
+    assert _numbers(_category(body, "engineering", "engineering_subject")) == (60, 32, 28, "unmet")
+    assert _numbers(_category(body, "engineering", "basic_math_science"))[3] == "met"
+    assert _numbers(_category(body, "general", "major")) == (60, 26, 34, "unmet")
+    _assert_required_groups(body, capstone="unmet")
+
+
+def test_year3_done_software(client):
+    result = _parse("sample_year3_done_software.mhtml")
+    assert result.parse_warnings == []
+    assert _semesters(result)[-1] == (2026, "2") and len(_semesters(result)) == 6
+    body = _evaluate(client, result.courses)
+    assert body["graduation_status"] == "unmet"
+    for program in ("engineering", "general"):
+        total = _program(body, program)["total"]
+        assert (total["required"], total["earned"], total["status"]) == (133, 105, "unmet")
+        assert _category(body, program, "general_education")["status"] == "met"
+    assert _numbers(_category(body, "engineering", "engineering_design")) == (12, 9, 3, "unmet")
+    assert _numbers(_category(body, "engineering", "engineering_subject")) == (60, 53, 7, "unmet")
+    assert _category(body, "engineering", "basic_math_science")["status"] == "met"
+    assert _numbers(_category(body, "general", "major")) == (60, 47, 13, "unmet")
+    _assert_required_groups(body, capstone="unmet")
+
+
+def test_year4_sem1_ai_planned_comparison(client):
+    result = _parse("sample_year4_sem1_ai.mhtml")
+    assert result.parse_warnings == []
+    assert len(_semesters(result)) == 8
+    current = [c for c in result.courses if (c.year, c.term) == (2027, "2")]
+    assert len(current) == 6 and all(c.grade is None for c in current)
+
+    # 7학기까지: 총학점과 설계만 모자라고 세부전공필수(5과목 중 3)·캡스톤·일반 전공은 이미 충족이다.
+    before = _evaluate(client, result.courses, sub_major="ai")
+    assert before["graduation_status"] == "unmet"
+    for program in ("engineering", "general"):
+        total = _program(before, program)["total"]
+        assert (total["required"], total["earned"], total["status"]) == (133, 121, "unmet")
+    assert _numbers(_category(before, "engineering", "engineering_design")) == (12, 11, 1, "unmet")
+    assert _category(before, "engineering", "engineering_subject")["status"] == "met"
+    assert _numbers(_category(before, "general", "major")) == (60, 63, 0, "met")
+    _assert_required_groups(before, capstone="met")
+    group = next(r for r in before["common_requirements"] if r["id"] == "sub_major_required")
+    assert (group["status"], group["required_count"], group["completed_count"]) == ("met", 3, 4)
+
+    # 8학기 수강 예정 과목을 넣으면 두 프로그램의 학점 요건이 모두 충족된다.
+    after = _evaluate(client, result.courses, sub_major="ai", planned=True)
+    assert after["planned_included"] is True
+    assert after["graduation_status"] == "met"
+    for program in ("engineering", "general"):
+        row = _program(after, program)
+        assert row["status"] == "met"
+        assert (row["total"]["earned"], row["total"]["status"]) == (138, "met")
+        assert all(c["status"] == "met" for c in row["categories"]), row
+    assert _numbers(_category(after, "engineering", "engineering_design")) == (12, 15, 0, "met")
+    assert _numbers(_category(after, "general", "major")) == (60, 74, 0, "met")
+    group = next(r for r in after["common_requirements"] if r["id"] == "sub_major_required")
+    assert (group["status"], group["completed_count"]) == ("met", 5)
+
+
+def test_year3_retake_f(client):
+    result = _parse("sample_year3_retake_f.mhtml")
+    assert result.parse_warnings == []
+    assert len(_semesters(result)) == 6
+    # 자료구조: 재수강 성적이 위(최근 학기), 원 성적 C+(삭제)가 아래. 알고리즘 F는 다시 듣지 않았다.
+    assert [c.grade for c in result.courses if c.name == "자료구조"] == ["B+", "C+(삭제)"]
+    assert [c.grade for c in result.courses if c.name == "알고리즘"] == ["F"]
+    seminar = next(c for c in result.courses if c.name == "소프트웨어입문세미나")
+    assert (seminar.credits, seminar.grade) == (1, "P")
+
+    body = _evaluate(client, result.courses)
+    assert body["graduation_status"] == "unmet"
+    # F와 (삭제) 원 성적 행만 제외되고, P 행과 재수강 성적은 학점으로 센다.
+    excluded = {row["name"] for row in body["excluded_courses"]}
+    assert excluded == {"알고리즘", "자료구조"}
+    assert len(body["excluded_courses"]) == 2
+    for program in ("engineering", "general"):
+        total = _program(body, program)["total"]
+        assert (total["required"], total["earned"], total["status"]) == (133, 100, "unmet")
+    # 설계 8 = 공학설계입문 3 + 고급C 2 + 고급프로그래밍 1 + 리눅스활용실습 1 + 운영체제 1
+    # (F 받은 알고리즘의 설계 1은 빠진다).
+    assert _numbers(_category(body, "engineering", "engineering_design")) == (12, 8, 4, "unmet")
+    assert _numbers(_category(body, "engineering", "engineering_subject")) == (60, 51, 9, "unmet")
+    assert _category(body, "engineering", "basic_math_science")["status"] == "met"
+    assert _numbers(_category(body, "general", "major")) == (60, 45, 15, "unmet")
+    _assert_required_groups(body, capstone="unmet")
