@@ -637,12 +637,19 @@ def _category(code, min_credits, method=None, **extra):
 
 def _include(*specs):
     """specs: course_id 또는 (course_id, counted_credits)"""
-    return [
-        {"course_id": spec, "counted_credits": None}
-        if isinstance(spec, int)
-        else {"course_id": spec[0], "counted_credits": spec[1]}
-        for spec in specs
-    ]
+    rows = []
+    for spec in specs:
+        course_id, counted = (spec, None) if isinstance(spec, int) else spec
+        rows.append(
+            {
+                "course_id": course_id,
+                "name": f"가상영역과목{course_id}",
+                "credits": 3,
+                "course_numbers": [f"Z{course_id}"],
+                "counted_credits": counted,
+            }
+        )
+    return rows
 
 
 def _general_education_pool():
@@ -1316,3 +1323,99 @@ def test_planned_retake_after_f_counts_once():
     result = _simulate(make_bundle("general", "ai"), completed, include_planned=True)
     assert result.program_results[0].total.earned == 3
     assert common_by_id(result)["sub_major_required"].completed_count == 1
+
+
+# --- 미충족 영역의 들을 수 있는 과목 (remaining_courses) -------------------------
+
+
+def _remaining(result, code):
+    return [
+        (item.name, item.course_numbers, item.credits, item.counted_credits)
+        for item in categories_of(result)[code].remaining_courses
+    ]
+
+
+def test_unmet_course_list_lists_untaken_courses_sorted_by_name():
+    bundle = category_bundle(
+        [
+            _category(
+                "engineering_design",
+                6,
+                "course_list",
+                include_courses=_include((102, 2), 100, 101),
+            )
+        ]
+    )
+    completed = classified((100, 3, "A+", "전선"), (101, 3, "C+(삭제)", "전선"))
+    result = evaluate(bundle, completed, True, True)
+    # 101은 (삭제) 성적이라 이수로 보지 않으므로 목록에 남는다.
+    assert _remaining(result, "engineering_design") == [
+        ("가상영역과목101", ["Z101"], 3, None),
+        ("가상영역과목102", ["Z102"], 3, 2.0),
+    ]
+
+
+def test_met_category_has_no_remaining_courses():
+    bundle = category_bundle(
+        [_category("engineering_subject", 3, "course_list", include_courses=_include(100, 101))]
+    )
+    result = evaluate(bundle, classified((100, 3, "A0", "전선")), True, True)
+    assert categories_of(result)["engineering_subject"].status == STATUS_MET
+    assert _remaining(result, "engineering_subject") == []
+
+
+def test_classification_and_pending_categories_have_no_remaining_courses():
+    bundle = category_bundle(
+        [
+            _category("major", 9, "classification", classifications=["전선"]),
+            _category("engineering_subject", 6, "course_list"),
+        ]
+    )
+    result = evaluate(bundle, classified((100, 3, "A0", "전선")), True, True)
+    assert categories_of(result)["major"].status == STATUS_UNMET
+    assert _remaining(result, "major") == []
+    assert categories_of(result)["engineering_subject"].status == STATUS_PENDING
+    assert _remaining(result, "engineering_subject") == []
+
+
+def test_equivalent_taken_course_is_not_remaining():
+    bundle = category_bundle(
+        [_category("engineering_subject", 9, "course_list", include_courses=_include(100, 101))]
+    )
+    # 옛 과목 90이 verified 관계로 100을 대신한다.
+    result = evaluate(bundle, classified((90, 3, "A0", "전선", False, [100])), True, True)
+    assert [row[0] for row in _remaining(result, "engineering_subject")] == ["가상영역과목101"]
+
+
+def test_parent_and_child_categories_list_their_own_courses():
+    bundle = category_bundle(
+        [
+            _category(
+                "basic_math_science", 9, "course_list", include_courses=_include(100, 101, 102)
+            ),
+            _category(
+                "basic_math",
+                6,
+                "course_list",
+                include_courses=_include(100, 101),
+                parent_code="basic_math_science",
+            ),
+        ]
+    )
+    result = evaluate(bundle, classified((100, 3, "A0", "교선")), True, True)
+    assert [row[0] for row in _remaining(result, "basic_math_science")] == [
+        "가상영역과목101",
+        "가상영역과목102",
+    ]
+    assert [row[0] for row in _remaining(result, "basic_math")] == ["가상영역과목101"]
+
+
+def test_planned_course_disappears_from_remaining_courses():
+    bundle = category_bundle(
+        [_category("engineering_subject", 9, "course_list", include_courses=_include(100, 101))]
+    )
+    completed = {"general": classified((100, 3, "A0", "전선"), (101, 3, None, "전선"))}
+    current = evaluate_by_program(bundle, completed, True, True, include_planned=False)
+    assert [row[0] for row in _remaining(current, "engineering_subject")] == ["가상영역과목101"]
+    simulated = evaluate_by_program(bundle, completed, True, True, include_planned=True)
+    assert _remaining(simulated, "engineering_subject") == []

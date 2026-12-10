@@ -287,6 +287,24 @@ def test_2_design_11_makes_engineering_unmet_but_general_met(client, catalog):
     assert body["graduation_status"] == "unmet"
 
 
+def test_2b_short_design_lists_untaken_design_courses_with_counted_credits(client, catalog):
+    """설계 11이면 공학 설계 영역에 아직 안 들은 설계 과목이 설계학점과 함께 나온다."""
+    body = evaluate(client, request(engineering_student(catalog, design_drop=True).rows))
+    design = category(body, "engineering", "engineering_design")
+    remaining = {row["name"]: row for row in design["remaining_courses"]}
+    assert len(remaining) == 10  # 설계 15과목 중 이수한 5과목(알고리즘 제외)을 뺀 나머지
+    assert remaining["알고리즘"]["counted_credits"] == 1.0
+    assert remaining["알고리즘"]["credits"] == catalog["알고리즘"][1]
+    assert remaining["알고리즘"]["course_numbers"] == [catalog["알고리즘"][0]]
+    assert "공학설계입문" not in remaining
+    assert design["remaining_courses"] == sorted(
+        design["remaining_courses"], key=lambda row: row["name"]
+    )
+    # 충족한 영역과 이수구분 방식 영역은 빈 목록이다.
+    assert category(body, "engineering", "engineering_subject")["remaining_courses"] == []
+    assert category(body, "general", "major")["remaining_courses"] == []
+
+
 # ---------------------------------------------------------------- 3, 수리와자연 하위 조건
 
 
