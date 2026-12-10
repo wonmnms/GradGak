@@ -87,6 +87,17 @@ export default function ReviewPage() {
   const [evaluateError, setEvaluateError] = useState<ErrorView | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
+  // 편집창이 열리면 긴 목록 아래에 있어도 보이도록 스크롤하고 과목명 입력에 포커스를 준다.
+  const editorRef = useRef<HTMLElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  // 같은 버튼을 다시 눌러도 다시 이동하도록 열 때마다 올리는 카운터를 의존값으로 쓴다.
+  const [editorOpenCount, setEditorOpenCount] = useState(0);
+  useEffect(() => {
+    if (editorOpenCount === 0) return;
+    editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    nameInputRef.current?.focus({ preventScroll: true });
+  }, [editorOpenCount]);
+
   // 화면을 떠나면 진행 중인 판정·과목 목록 요청을 취소한다.
   useEffect(
     () => () => {
@@ -106,7 +117,7 @@ export default function ReviewPage() {
           <p className={styles.muted}>
             이수내역은 브라우저 메모리에만 보관되며 새로고침하면 초기화됩니다.
           </p>
-          <Button onClick={() => navigate('/upload')}>PDF 업로드하러 가기</Button>
+          <Button onClick={() => navigate('/upload')}>파일 업로드하러 가기</Button>
         </section>
       </div>
     );
@@ -149,6 +160,7 @@ export default function ReviewPage() {
     setPlannedMode(false);
     setForm(toForm(index === -1 ? undefined : courses[index]));
     setFormError('');
+    setEditorOpenCount((count) => count + 1);
   };
 
   const suggestionScope =
@@ -187,6 +199,7 @@ export default function ReviewPage() {
     setPlannedMode(true);
     setForm({ ...toForm(undefined, new Date().getFullYear()), category: '', grade: '' });
     setFormError('');
+    setEditorOpenCount((count) => count + 1);
     void loadSuggestions();
   };
 
@@ -236,7 +249,7 @@ export default function ReviewPage() {
       <p className={styles.eyebrow}>STEP 02 / 이수과목 검수</p>
       <h1>이수내역 검수·수정</h1>
       <p className={styles.muted}>
-        PDF에서 추출된 이수과목을 확인해 주세요. 잘못 인식된 과목은 수정하거나 직접 추가할 수
+        파일에서 추출한 이수과목을 확인해 주세요. 잘못 인식된 과목은 수정하거나 직접 추가할 수
         있습니다.
       </p>
       {transcript.parse_warnings.length > 0 && (
@@ -276,7 +289,7 @@ export default function ReviewPage() {
         </p>
         {courses.length === 0 ? (
           <p className={styles.muted}>
-            추출된 과목이 없습니다. PDF가 올바른지 확인하고 필요한 과목을 직접 추가해 주세요.
+            추출된 과목이 없습니다. 파일이 올바른지 확인하고 필요한 과목을 직접 추가해 주세요.
           </p>
         ) : (
           <div className={styles.tableScroll}>
@@ -340,7 +353,7 @@ export default function ReviewPage() {
         )}
       </section>
       {editIndex !== null && (
-        <section className={styles.card} aria-label="과목 편집">
+        <section className={styles.card} aria-label="과목 편집" ref={editorRef}>
           <h2>
             {editIndex === -1 ? (plannedMode ? '수강 예정 과목 추가' : '과목 추가') : '과목 수정'}
           </h2>
@@ -380,15 +393,9 @@ export default function ReviewPage() {
               </select>
             </label>
             <label>
-              학수번호 (선택)
-              <input
-                value={form.course_code}
-                onChange={(e) => updateForm('course_code', e.target.value)}
-              />
-            </label>
-            <label>
               과목명
               <input
+                ref={nameInputRef}
                 value={form.name}
                 onChange={(e) => changeName(e.target.value)}
                 list={suggestionItems.length > 0 ? 'course-suggestions' : undefined}
@@ -411,7 +418,14 @@ export default function ReviewPage() {
               )}
             </label>
             <label>
-              이수구분 (PDF 표기)
+              학수번호 (선택)
+              <input
+                value={form.course_code}
+                onChange={(e) => updateForm('course_code', e.target.value)}
+              />
+            </label>
+            <label>
+              이수구분
               <input
                 value={form.category}
                 onChange={(e) => updateForm('category', e.target.value)}
@@ -476,7 +490,7 @@ export default function ReviewPage() {
       )}
       <section className={styles.card} aria-labelledby="requirement-heading">
         <h2 id="requirement-heading">졸업요건 확인 정보</h2>
-        <p className={styles.muted}>KLAS PDF에 포함되지 않는 정보를 직접 선택해 주세요.</p>
+        <p className={styles.muted}>성적 파일에 없는 정보를 직접 선택해 주세요.</p>
         <div className={styles.editor}>
           <label>
             입학년도
@@ -541,7 +555,7 @@ export default function ReviewPage() {
         </div>
         <p className={styles.hint}>
           {transcript.admission_year === null
-            ? 'PDF에서 입학년도를 읽지 못했습니다. 직접 선택해 주세요. '
+            ? '파일에서 입학년도를 읽지 못했습니다. 직접 선택해 주세요. '
             : ''}
           입학 시 기본값은 공학프로그램이며, 공학을 선택하면 공학·일반 요건을 함께 판정합니다.
           {unsupportedYear && ' 현재는 2024학번 졸업요건만 판정할 수 있습니다.'}
