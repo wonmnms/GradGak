@@ -271,6 +271,9 @@ class _CreditRow:
     equivalent_course_ids: tuple[int, ...]
     classification: str  # 이수구분(앞뒤 공백 제거). 없으면 ""
     credits: float  # resolve_credits로 정한 학점
+    # 이 범위에서는 매칭 실패(모호 아님)지만 다른 프로그램 범위에서 매칭된 행. 제외 목록 과목은
+    # 그 범위의 과목 데이터에 있으므로, 여기서 매칭되지 않았다면 제외 과목이 아니다.
+    matched_elsewhere: bool = False
 
     @property
     def candidates(self) -> tuple[int, ...]:
@@ -420,7 +423,9 @@ def _evaluate_categories(
                     owner[position] = (slot, credits)
             exclude_ids = member.get("exclude_course_ids")
             if exclude_ids and any(
-                recognized.credit_rows[position].course_id is None for position in contributions
+                recognized.credit_rows[position].course_id is None
+                and not recognized.credit_rows[position].matched_elsewhere
+                for position in contributions
             ):
                 warning = UNMATCHED_EXCLUDE_WARNING.format(label=label)
                 if warning not in warnings:
@@ -551,10 +556,12 @@ def _prepare(
     completed: list[EvaluationCourse],
     catalog: dict[int, int | None],
     include_planned: bool = False,
+    matched_elsewhere: frozenset[int] = frozenset(),
 ) -> _Prepared:
     """성적·재수강·학점 정책을 적용해 인정 과목 id와 총학점을 구한다.
 
     include_planned면 성적이 없는 행을 인정 성적처럼 다룬다(`PLANNED_WARNING` 참고).
+    matched_elsewhere: 어느 프로그램 범위에서든 매칭된 행 index(`_CreditRow` 참고).
     """
     unmatched, excluded, warnings = [], [], []
     candidates = []
@@ -596,6 +603,9 @@ def _prepare(
                 equivalent_course_ids=tuple(course.equivalent_course_ids),
                 classification=(course.category or "").strip(),
                 credits=credits,
+                matched_elsewhere=course.course_id is None
+                and not course.ambiguous
+                and course.index in matched_elsewhere,
             )
         )
     # 대체·인정 대상은 이수한 것으로 보되 학점은 원래 과목으로만 센다(위 합계).
@@ -636,6 +646,18 @@ def _merge_notices(per_program: dict[str, list[CourseNotice]]) -> list[CourseNot
             merged.append(notice.model_copy(update={"reason": reason}))
     merged.sort(key=lambda notice: notice.index)
     return merged
+
+
+def _unmatched_everywhere(
+    notices: list[CourseNotice], matched: frozenset[int]
+) -> list[CourseNotice]:
+    """매칭 실패 안내는 모든 프로그램 범위에서 매칭되지 않은 행만 남긴다(2026-12-10 결정).
+
+    일반 범위의 과목 데이터에는 그 요건에 연결된 과목(제외 목록·대체 관계)만 있고 나머지는
+    이수구분으로 판정하므로, 공학 범위에서 매칭된 행을 일반 기준 매칭 실패로 알리지 않는다.
+    모호(AMBIGUOUS_REASON) 안내는 범위별로 그대로 둔다.
+    """
+    return [n for n in notices if n.reason != UNMATCHED_REASON or n.index not in matched]
 
 
 def _merge_warnings(per_program: dict[str, list[str]]) -> list[str]:
@@ -681,8 +703,12 @@ def evaluate(
         raise ValueError(f"completed is missing programs: {', '.join(missing)}")
     by_program = {program: list(completed[program]) for program in programs}
     catalog = _catalog_credits(rule_bundle)
+    matched_any = frozenset(
+        row.index for rows in by_program.values() for row in rows if row.course_id is not None
+    )
     prepared = {
-        program: _prepare(rows, catalog, include_planned) for program, rows in by_program.items()
+        program: _prepare(rows, catalog, include_planned, matched_any)
+        for program, rows in by_program.items()
     }
 
     inputs = {"thesis_passed": thesis_passed, "topcit_taken": topcit_taken}
@@ -718,7 +744,12 @@ def evaluate(
         graduation_status=_combine(statuses),
         common_requirements=common,
         program_results=results,
-        unmatched_courses=_merge_notices({p: item.unmatched for p, item in prepared.items()}),
+        unmatched_courses=_merge_notices(
+            {
+                program: _unmatched_everywhere(item.unmatched, matched_any)
+                for program, item in prepared.items()
+            }
+        ),
         excluded_courses=_merge_notices({p: item.excluded for p, item in prepared.items()}),
         pending_data=pending_data,
         warnings=warnings,

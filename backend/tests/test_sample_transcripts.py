@@ -49,8 +49,9 @@ def _parse(filename):
     return result
 
 
-def _evaluate(client, courses, sub_major="software", done=True):
+def _evaluate(client, courses, sub_major="software", done=True, planned=False):
     body = {
+        "include_planned": planned,
         "admission_year": 2024,
         "program": "engineering",
         "sub_major": sub_major,
@@ -93,11 +94,14 @@ def test_met_engineering_software(client):
     assert _category(body, "engineering", "engineering_design")["earned"] == 12
     assert _numbers(_category(body, "general", "major")) == (60, 60, 0, "met")
     # 시드에 있는 과목은 모두 학정번호로 매칭되고, 교양(광운인되기·교선)만 매칭 실패로 남는다.
-    unmatched = {row["name"] for row in body["unmatched_courses"] if "일반" not in row["reason"]}
-    assert all(c.category in ("교선", "교필") for c in result.courses if c.name in unmatched), (
-        unmatched
+    # 공학 범위에서 매칭된 전공 행은 일반 범위 기준으로도 매칭 실패로 알리지 않는다.
+    liberal = {c.name for c in result.courses if c.name == "광운인되기" or c.category == "교선"}
+    liberal -= {"대학수학및연습1", "대학수학및연습2", "대학물리학1", "대학물리학2"}
+    assert {row["name"] for row in body["unmatched_courses"]} == liberal
+    assert all(
+        row["reason"] == "과목 데이터에서 찾지 못했습니다." for row in body["unmatched_courses"]
     )
-    assert "C프로그래밍" not in unmatched and "대학수학및연습1" not in unmatched
+    assert not any("매칭하지 못한 과목은 제외 여부" in w for w in body["warnings"])
 
 
 def test_design_short(client):
@@ -138,8 +142,12 @@ def test_in_progress_ai(client):
     excluded = {row["index"] for row in body["excluded_courses"]}
     assert {result.courses.index(c) for c in current} <= excluded
 
-    # 수강 중인 과목을 이수한 것으로 가정하면(수강계획 시뮬레이션) 세부전공필수가 충족된다.
-    planned = [c.model_copy(update={"grade": c.grade or "A0"}) for c in result.courses]
-    body = _evaluate(client, planned, sub_major="ai", done=False)
-    group = next(r for r in body["common_requirements"] if r["id"] == "sub_major_required")
+    # 성적이 빈 수강 중 과목은 include_planned 시뮬레이션에서 수강 예정으로 들어가
+    # 세부전공필수(컴퓨터비전)가 충족된다. 데이터베이스 재수강은 원 성적과 한 번만 센다.
+    simulated = _evaluate(client, result.courses, sub_major="ai", done=False, planned=True)
+    assert simulated["planned_included"] is True
+    group = next(r for r in simulated["common_requirements"] if r["id"] == "sub_major_required")
     assert (group["status"], group["completed_count"]) == ("met", 3)
+    current_total = _program(body, "engineering")["total"]["earned"]
+    planned_credits = sum(c.credits for c in current if c.name != "데이터베이스")
+    assert _program(simulated, "engineering")["total"]["earned"] == current_total + planned_credits
