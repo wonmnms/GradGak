@@ -72,7 +72,7 @@
 ## 학사/졸업요건 데이터 작업 시 유의사항
 
 - AI 활용·데이터/로직 분리 원칙은 [project-plan.md](docs/project-plan.md) 7번을 따른다 (데이터 모델은 회의 결정 후 별도 공유)
-- 졸업요건 데이터(`backend/app/seed_*.py`, 시드 값을 바꾸는 Alembic 마이그레이션, 판정 규칙 상수)와 그 검증 기록(`docs/data-verification.md`)을 바꾸는 PR은 어느 병합 경로든 원본 대조 검증 기록(출처·확인자·확인일)을 `docs/data-verification.md`에 남겨야 병합할 수 있다. AI 리뷰는 이 사람 검증을 대신하지 않는다. 상세 절차는 [#7](https://github.com/wonmnms/GradGak/issues/7)에서 확정한다
+- 졸업요건 데이터(`backend/app/seed_*.py`, 시드 값을 바꾸는 Alembic 마이그레이션, 판정 규칙 상수)와 그 검증 기록(`docs/data-verification.md`)을 바꾸는 PR은 어느 병합 경로든 원본 대조 검증 기록(출처·확인자·확인일)을 `docs/data-verification.md`에 남겨야 병합할 수 있다. MVP에서는 [project-plan.md](docs/project-plan.md) 7번의 AI 교차검증 기록(확인자 `AI(모델명)`)도 인정한다. 단, PR 코드 리뷰는 이 원본 대조 검증을 대신하지 않는다
 
 ## 코드 스타일 / 개발 환경
 
