@@ -13,13 +13,40 @@ from app.models import (
     RequirementSource,
     SourceDocument,
 )
+from app.seed_official_common import seed_verified_common_rules
 from app.seed_official_credits import (
     CATEGORY_METHODS,
     CREDIT_RULES,
     SOURCE_URL,
+    UNVERIFIED_NOTES,
     ensure_record,
     seed_verified_credit_rules,
 )
+from app.services.rule_repository import get_rule_bundle
+
+
+def test_credit_seed_sets_unverified_notes_and_refuses_conflicts():
+    with SessionLocal() as session:
+        try:
+            requirements = seed_verified_credit_rules(session)
+            seed_verified_credit_rules(session)
+            for requirement in requirements:
+                assert requirement.unverified_notes == UNVERIFIED_NOTES[requirement.program]
+            # 두 프로그램 모두 판정 범위(일반 신입학) 안내 하나만 둔다.
+            assert UNVERIFIED_NOTES["engineering"] == UNVERIFIED_NOTES["general"]
+            assert len(UNVERIFIED_NOTES["general"]) == 1
+            assert "일반 신입학 기준" in UNVERIFIED_NOTES["general"][0]
+            seed_verified_common_rules(session)
+            bundle = get_rule_bundle(session, 2024, "engineering", "software")
+            assert [p["unverified_notes"] for p in bundle["program_results"]] == [
+                UNVERIFIED_NOTES["engineering"],
+                UNVERIFIED_NOTES["general"],
+            ]
+            requirements[0].unverified_notes = ["다른 값"]
+            with pytest.raises(ValueError, match="unverified_notes conflicts"):
+                seed_verified_credit_rules(session)
+        finally:
+            session.rollback()
 
 
 def test_credit_seed_is_repeatable_and_contains_only_reviewed_scopes():
@@ -105,8 +132,22 @@ def test_credit_seed_sets_category_methods_and_refuses_conflicts():
                 )
                 == 0
             )
-            major = next(row for row in rows if row.category == "major")
+            general = {
+                row.category: row
+                for row in rows
+                if row.requirement_id
+                == next(r for r in requirements if r.program == "general").requirement_id
+            }
+            assert general["balanced_general"].pool_overflow is True
+            assert general["required_general"].pool_overflow is False
+            assert general["required_general"].allowed_course_credits == [1]
+            major = general["major"]
             major.classifications = ["전필"]
+            with pytest.raises(ValueError, match="method conflicts"):
+                seed_verified_credit_rules(session)
+            major.classifications = ["전필", "전선"]
+            # 설정에 없는 컬럼(묶음)에 값이 생겨도 충돌로 본다.
+            major.pool_code = "unexpected_pool"
             with pytest.raises(ValueError, match="method conflicts"):
                 seed_verified_credit_rules(session)
         finally:

@@ -1,6 +1,16 @@
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -62,5 +72,10 @@ class RequirementCategory(Base):
     pool_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     pool_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    # 묶음 안에서 이 영역의 기여 학점을 min_credits로 제한하지 않는다(초과분이 묶음에 들어감).
+    pool_overflow: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     graduation_requirement: Mapped["GraduationRequirement"] = relationship("GraduationRequirement")

@@ -124,7 +124,7 @@ export interface EvaluationResult {
   unmatched_courses: CourseNotice[];
   /** F·NP·빈 성적·(삭제)·재수강 중복·중복 입력으로 제외한 과목 */
   excluded_courses: CourseNotice[];
-  /** 판정을 보류한 규칙 데이터 항목 코드 */
+  /** 규칙 데이터가 없어 판정을 보류한 영역 코드. `프로그램:영역코드` 형식(예: `engineering:engineering_subject`) */
   pending_data: string[];
   /** 학점 불일치, 대체 과목 중복 등 안내 문장 */
   warnings: string[];

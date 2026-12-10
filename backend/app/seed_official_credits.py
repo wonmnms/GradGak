@@ -37,17 +37,21 @@ CREDIT_RULES = {
 # (docs/data-verification.md 「영역별 판정 방식 설정」). 실제 과목 목록·제외 과목은 넣지 않는다.
 GENERAL_EDUCATION_POOL = {"pool_code": "general_education", "pool_label": "교양"}
 CATEGORY_METHODS = {
+    # 필수교양은 1학점 교필 과목(광운인되기)만, 묶음 안에서 최대 1학점까지 센다(2026-12-10 결정).
     "required_general": {
         "label": "필수교양",
         "count_method": "classification",
         "classifications": ["교필"],
+        "allowed_course_credits": [1],
         **GENERAL_EDUCATION_POOL,
     },
+    # 균형교양은 30을 넘는 학점도 묶음(31)에 넣는다(필수교양 폐지분을 균형교양으로 채움).
     "balanced_general": {
         "label": "균형교양",
         "count_method": "classification",
         "classifications": ["교선"],
         "allowed_course_credits": [3, 4],
+        "pool_overflow": True,
         **GENERAL_EDUCATION_POOL,
     },
     "major": {
@@ -62,16 +66,61 @@ CATEGORY_METHODS = {
 }
 
 
+# 판정 방식 컬럼과 미설정 상태의 값. values에 없는 컬럼은 미설정 값이어야 한다.
+METHOD_COLUMN_DEFAULTS = {
+    "label": None,
+    "count_method": None,
+    "classifications": None,
+    "allowed_course_credits": None,
+    "pool_code": None,
+    "pool_label": None,
+    "pool_overflow": False,
+}
+
+
 def ensure_category_method(category, values):
-    """판정 방식 컬럼만 채운다. 비어 있으면 넣고, 같으면 두고, 다르면 중단한다."""
-    for name, expected in values.items():
+    """판정 방식 컬럼만 채운다. 미설정이면 넣고, 같으면 두고, 다르면 중단한다.
+
+    모든 판정 방식 컬럼을 확인한다. values에 없는 컬럼은 미설정 값을 기대한다.
+    """
+    unknown = set(values) - set(METHOD_COLUMN_DEFAULTS)
+    if unknown:
+        raise ValueError(f"Unknown method columns: {sorted(unknown)}")
+    for name, default in METHOD_COLUMN_DEFAULTS.items():
+        expected = values.get(name, default)
         current = getattr(category, name)
-        if current is None:
+        if current == expected:
+            continue
+        if current == default:
             setattr(category, name, expected)
-        elif current != expected:
+        else:
             raise ValueError(
                 f"Existing RequirementCategory method conflicts at {category.category}: {name}"
             )
+
+
+# 성적표 PDF로 확인할 수 없어 판정에 반영하지 못한 조건 (2026-12-10 결정). 판정을 막지 않고
+# 매 판정마다 경고로 돌려준다(docs/data-verification.md 「확인되지 않은 조건의 처리」).
+# 판정 범위는 일반 신입학 기준이다(원용 결정, 2026-12-10).
+ADMISSION_SCOPE_NOTE = (
+    "일반 신입학 기준으로 판정했습니다. 편입·특별전형(만학도·외국인·재직자·체육특기자 등)의 "
+    "교양필수 면제는 반영하지 않습니다."
+)
+UNVERIFIED_NOTES = {
+    "engineering": [ADMISSION_SCOPE_NOTE],
+    "general": [ADMISSION_SCOPE_NOTE],
+}
+
+
+def ensure_unverified_notes(requirement, notes):
+    """미확인 조건 안내를 채운다. 비어 있으면 넣고, 같으면 두고, 다르면 중단한다."""
+    if requirement.unverified_notes is None:
+        requirement.unverified_notes = list(notes)
+    elif requirement.unverified_notes != list(notes):
+        raise ValueError(
+            f"Existing GraduationRequirement unverified_notes conflicts at "
+            f"{requirement.program}/{requirement.sub_major}"
+        )
 
 
 def ensure_record(session, model, keys, values):
@@ -108,6 +157,7 @@ def seed_verified_credit_rules(session):
                 {"admission_year": 2024, "program": program, "sub_major": sub_major},
                 {"total_credits": 133},
             )
+            ensure_unverified_notes(requirement, UNVERIFIED_NOTES[program])
             requirements.append(requirement)
             for category, credits, note in categories:
                 row = ensure_record(
