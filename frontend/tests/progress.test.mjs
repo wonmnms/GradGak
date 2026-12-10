@@ -39,21 +39,30 @@ function resultWith(shortages, status = 'unmet') {
   return result;
 }
 
+test('수강 중·예정 학기 수는 성적이 모두 빈 정규 학기만 센다', () => {
+  const rows = [
+    row(2024, '1', 'A'),
+    row(2024, '2', null),
+    row(2025, '1', null),
+    row(2025, 'summer', null),
+  ];
+  assert.equal(countSemesters(rows).plannedSemesters, 2);
+});
 test('성적이 있는 정규 학기만 이수 학기로 센다', () => {
   const rows = [row(2024, '1', 'A+'), row(2024, '1', 'B0'), row(2024, '2', 'C+')];
-  assert.deepEqual(countSemesters(rows), { completedSemesters: 2, inProgress: false });
+  assert.deepEqual(countSemesters(rows), { completedSemesters: 2, plannedSemesters: 0 });
 });
 test('성적이 모두 빈 정규 학기는 수강 중이고 이수 학기에 넣지 않는다', () => {
   const rows = [row(2024, '1', 'A+'), row(2024, '2', null), row(2024, '2', '  ')];
-  assert.deepEqual(countSemesters(rows), { completedSemesters: 1, inProgress: true });
+  assert.deepEqual(countSemesters(rows), { completedSemesters: 1, plannedSemesters: 1 });
 });
 test('성적 없는 행이 섞여도 성적 있는 학기는 수강 중이 아니다', () => {
   const rows = [row(2024, '1', 'A+'), row(2024, '1', null)];
-  assert.deepEqual(countSemesters(rows), { completedSemesters: 1, inProgress: false });
+  assert.deepEqual(countSemesters(rows), { completedSemesters: 1, plannedSemesters: 0 });
 });
 test('여름·겨울학기는 학기 수에 넣지 않는다', () => {
   const rows = [row(2024, '1', 'A+'), row(2024, 'summer', 'A0'), row(2024, 'winter', null)];
-  assert.deepEqual(countSemesters(rows), { completedSemesters: 1, inProgress: false });
+  assert.deepEqual(countSemesters(rows), { completedSemesters: 1, plannedSemesters: 0 });
 });
 test('(삭제) 성적도 그 학기를 다닌 것으로 본다', () => {
   assert.equal(countSemesters([row(2023, '2', 'C+(삭제)')]).completedSemesters, 1);

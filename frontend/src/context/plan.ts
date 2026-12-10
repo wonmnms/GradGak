@@ -95,6 +95,43 @@ export function findPlannedCourse(
   });
 }
 
+export interface PlannedSemester {
+  year: number;
+  term: '1' | '2';
+}
+
+/**
+ * 수강 예정 과목을 넣을 기본 학기. 성적이 모두 빈 정규 학기가 있으면 그중 가장 늦은 학기,
+ * 없으면 이력의 마지막 정규 학기 바로 다음 학기. 정규 학기가 하나도 없으면 null(호출한 쪽이 기본값을 정한다).
+ */
+export function defaultPlannedSemester(
+  courses: readonly Pick<Course, 'year' | 'term' | 'grade'>[],
+): PlannedSemester | null {
+  const graded = new Set<string>();
+  const blank = new Map<string, PlannedSemester>();
+  let latest: PlannedSemester | null = null;
+  const later = (a: PlannedSemester, b: PlannedSemester) =>
+    a.year * 2 + Number(a.term) > b.year * 2 + Number(b.term);
+  for (const course of courses) {
+    if (course.term !== '1' && course.term !== '2') continue;
+    const semester: PlannedSemester = { year: course.year, term: course.term };
+    const key = course.year + '-' + course.term;
+    if (course.grade?.trim()) graded.add(key);
+    else blank.set(key, semester);
+    if (latest === null || later(semester, latest)) latest = semester;
+  }
+  let blankLatest: PlannedSemester | null = null;
+  for (const [key, semester] of blank) {
+    if (graded.has(key)) continue;
+    if (blankLatest === null || later(semester, blankLatest)) blankLatest = semester;
+  }
+  if (blankLatest) return blankLatest;
+  if (!latest) return null;
+  return latest.term === '1'
+    ? { year: latest.year, term: '2' }
+    : { year: latest.year + 1, term: '1' };
+}
+
 /**
  * 추천 과목으로 만든 수강 예정 행(성적 비움). 검수 화면의 수강 예정 과목 추가와 같은 형식이다.
  * 학점을 모르면 지어내지 않도록 null을 돌려준다.
@@ -102,13 +139,13 @@ export function findPlannedCourse(
 export function plannedCourseFromSuggestion(
   suggestion: RemainingCourse,
   category: string,
-  year = new Date().getFullYear(),
+  semester: PlannedSemester = { year: new Date().getFullYear(), term: '1' },
 ): Course | null {
   if (suggestion.credits === null) return null;
   const [number] = suggestion.course_numbers;
   return {
-    year,
-    term: '1',
+    year: semester.year,
+    term: semester.term,
     course_code: number ? plannedCourseCode(number) : null,
     name: suggestion.name,
     category,

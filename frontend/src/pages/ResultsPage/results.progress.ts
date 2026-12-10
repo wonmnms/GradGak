@@ -13,8 +13,8 @@ type TermRow = Pick<Course, 'year' | 'term' | 'grade'>;
 export interface SemesterCount {
   /** 성적이 하나라도 있는 정규(1·2학기) 학기 수 */
   completedSemesters: number;
-  /** 성적이 모두 비어 있는 정규 학기가 있는지(수강 중이거나 수강 예정) */
-  inProgress: boolean;
+  /** 성적이 모두 빈 정규 학기 수(수강 중이거나 수강 예정) */
+  plannedSemesters: number;
 }
 
 /**
@@ -32,7 +32,7 @@ export function countSemesters(courses: readonly TermRow[]): SemesterCount {
   }
   return {
     completedSemesters: graded.size,
-    inProgress: [...blankOnly].some((key) => !graded.has(key)),
+    plannedSemesters: [...blankOnly].filter((key) => !graded.has(key)).length,
   };
 }
 
