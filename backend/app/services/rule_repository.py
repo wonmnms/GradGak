@@ -122,6 +122,7 @@ def get_rule_bundle(session, admission_year, program, sub_major):
                 "program": selected_program,
                 "requirement_id": requirement.requirement_id,
                 "total_credits": requirement.total_credits,
+                "unverified_notes": list(requirement.unverified_notes or []),
                 "categories": [
                     {
                         "code": row.category,

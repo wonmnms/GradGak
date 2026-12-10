@@ -99,6 +99,30 @@ def ensure_category_method(category, values):
             )
 
 
+# 성적표 PDF로 확인할 수 없어 판정에 반영하지 못한 조건 (2026-12-10 결정). 판정을 막지 않고
+# 매 판정마다 경고로 돌려준다(docs/data-verification.md 「확인되지 않은 조건의 처리」).
+# 판정 범위는 일반 신입학 기준이다(원용 결정, 2026-12-10).
+ADMISSION_SCOPE_NOTE = (
+    "일반 신입학 기준으로 판정했습니다. 편입·특별전형(만학도·외국인·재직자·체육특기자 등)의 "
+    "교양필수 면제는 반영하지 않습니다."
+)
+UNVERIFIED_NOTES = {
+    "engineering": [ADMISSION_SCOPE_NOTE],
+    "general": [ADMISSION_SCOPE_NOTE],
+}
+
+
+def ensure_unverified_notes(requirement, notes):
+    """미확인 조건 안내를 채운다. 비어 있으면 넣고, 같으면 두고, 다르면 중단한다."""
+    if requirement.unverified_notes is None:
+        requirement.unverified_notes = list(notes)
+    elif requirement.unverified_notes != list(notes):
+        raise ValueError(
+            f"Existing GraduationRequirement unverified_notes conflicts at "
+            f"{requirement.program}/{requirement.sub_major}"
+        )
+
+
 def ensure_record(session, model, keys, values):
     """동일 레코드는 재사용하고 값이 다르면 중단한다. 기존 값은 변경하지 않는다."""
     record = session.execute(select(model).filter_by(**keys)).scalar_one_or_none()
@@ -133,6 +157,7 @@ def seed_verified_credit_rules(session):
                 {"admission_year": 2024, "program": program, "sub_major": sub_major},
                 {"total_credits": 133},
             )
+            ensure_unverified_notes(requirement, UNVERIFIED_NOTES[program])
             requirements.append(requirement)
             for category, credits, note in categories:
                 row = ensure_record(

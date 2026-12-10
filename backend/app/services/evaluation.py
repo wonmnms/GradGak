@@ -69,6 +69,10 @@ COUNT_COURSE_LIST = "course_list"
 # 영역 학점 합계는 비교 전에 소수 둘째 자리로 반올림한다(Numeric counted_credits의 float 오차).
 CREDIT_DECIMALS = 2
 
+# 규칙 데이터의 unverified_notes(성적표로 확인할 수 없어 반영하지 못한 조건)는 판정을 막지 않고
+# 매 판정마다 이 형식의 경고로 돌려준다(2026-12-10 결정, MVP 정책).
+UNVERIFIED_NOTE_WARNING = "확인되지 않은 조건: {note}"
+
 # 제외 과목이 있는 영역에 매칭 실패·모호 행이 들어갔을 때의 안내.
 UNMATCHED_EXCLUDE_WARNING = (
     "'{label}' 영역에는 인정하지 않는 과목이 있지만, 과목 데이터와 매칭하지 못한 과목은 "
@@ -633,6 +637,11 @@ def evaluate(
         result, category_warnings = _evaluate_program(program, item.recognized)
         results.append(result)
         item.warnings.extend(category_warnings)
+        # 확인되지 않은 조건은 판정을 막지 않고 항상 경고로 알린다(2026-12-10 결정).
+        item.warnings.extend(
+            UNVERIFIED_NOTE_WARNING.format(note=note)
+            for note in program.get("unverified_notes") or []
+        )
 
     warnings = _merge_warnings({program: item.warnings for program, item in prepared.items()})
     statuses = [row.status for row in common] + [p.status for p in results]

@@ -1117,3 +1117,37 @@ def test_categories_use_resolved_credits(monkeypatch):
     ]
     result = evaluate(bundle, classified((1, 4, "A0", "전필")), True, True)
     assert categories_of(result)["major"].earned == 3
+
+
+# --- 확인되지 않은 조건 경고 (2026-12-10 결정) ------------------------------------
+
+
+def _with_notes(bundle, notes_by_program):
+    for program in bundle["program_results"]:
+        program["unverified_notes"] = notes_by_program.get(program["program"], [])
+    return bundle
+
+
+def test_unverified_notes_become_warnings_without_blocking_met():
+    bundle = _with_notes(
+        make_bundle("engineering", "ai", data_complete=True),
+        {"engineering": ["가상 공통 조건"], "general": ["가상 공통 조건", "가상 일반 조건"]},
+    )
+    for program in bundle["program_results"]:
+        program["categories"] = []
+    result = evaluate(bundle, full_engineering_courses(), True, True)
+    assert result.graduation_status == STATUS_MET
+    # 두 프로그램에 같은 안내는 한 번만, 일부 프로그램만의 안내는 프로그램 기준을 붙인다.
+    assert result.warnings.count("확인되지 않은 조건: 가상 공통 조건") == 1
+    assert "(일반프로그램 기준) 확인되지 않은 조건: 가상 일반 조건" in result.warnings
+
+
+def test_unverified_notes_warn_for_general_only_request():
+    bundle = _with_notes(make_bundle("general", "software"), {"general": ["가상 일반 조건"]})
+    result = evaluate(bundle, [], True, True)
+    assert "확인되지 않은 조건: 가상 일반 조건" in result.warnings
+
+
+def test_bundle_without_unverified_notes_adds_no_warning():
+    result = evaluate(make_bundle("general", "software"), [], True, True)
+    assert not any(w.startswith("확인되지 않은 조건") for w in result.warnings)

@@ -478,6 +478,43 @@ def test_pending_data_is_derived_from_categories_without_data(client):
     assert evaluation.PENDING_DATA_REASON in body["warnings"]
 
 
+def _set_unverified_notes(session):
+    for requirement in session.query(GraduationRequirement).filter_by(
+        admission_year=YEAR, sub_major="ai"
+    ):
+        notes = ["가상 공통 미확인 조건"]
+        if requirement.program == "general":
+            notes.append("가상 일반 미확인 조건")
+        requirement.unverified_notes = notes
+    session.flush()
+
+
+def test_unverified_notes_are_warnings_and_met_is_still_reachable(client):
+    session = app.dependency_overrides[get_db]()
+    _configure_general_categories(session)
+    _set_unverified_notes(session)
+    courses = [
+        {**_course(AI_COURSES[0]), "category": "교선"},
+        _course(AI_COURSES[1]),
+    ]
+    body = client.post("/evaluate", json=_request("general", courses)).json()
+    assert body["graduation_status"] == "met"
+    assert body["warnings"] == [
+        evaluation.ALLOWED_CREDITS_WARNING,
+        "확인되지 않은 조건: 가상 공통 미확인 조건",
+        "확인되지 않은 조건: 가상 일반 미확인 조건",
+    ]
+
+
+def test_unverified_notes_are_merged_across_programs(client):
+    session = app.dependency_overrides[get_db]()
+    _set_unverified_notes(session)
+    body = client.post("/evaluate", json=_request("engineering")).json()
+    warnings = body["warnings"]
+    assert warnings.count("확인되지 않은 조건: 가상 공통 미확인 조건") == 1
+    assert "(일반프로그램 기준) 확인되지 않은 조건: 가상 일반 미확인 조건" in warnings
+
+
 def test_program_without_categories_is_not_complete(client):
     session = app.dependency_overrides[get_db]()
     general = (

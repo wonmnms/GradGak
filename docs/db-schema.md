@@ -65,6 +65,12 @@ parent_category_id는 수학·과학과 기초교양, 설계와 공학주제의 
 공통 비학점 요건 thesis로 다루며, 근거는 일반 졸업요건의 requirement_sources(이수내규)에 남긴다.
 상세는 [데이터 검증 기록](data-verification.md)의 「캡스톤 적용 범위 재검토」 절을 따른다.
 
+## 확인되지 않은 조건
+
+`graduation_requirements.unverified_notes`(JSON 문자열 목록, NULL 허용)는 판정에 반영하지 못한 조건 안내다.
+조회 결과 각 프로그램의 `unverified_notes`로 반환하고, 판정 엔진은 판정을 막지 않고 항목마다 경고를 붙인다.
+정책은 [데이터 검증 기록](data-verification.md)의 「확인되지 않은 조건의 처리」를 따른다.
+
 ## 영역별 판정 방식
 
 영역 판정 규칙은 데이터로 두고 판정 엔진(`services/evaluation.py`)은 규칙 묶음만 읽는다. 결과 형식은 [API 명세](api-spec.md)의 `categories`를 따른다.
