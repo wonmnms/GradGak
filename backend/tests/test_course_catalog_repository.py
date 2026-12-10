@@ -307,6 +307,8 @@ def test_db_errors_propagate():
             repo = SqlCourseCatalogRepository(session, program="engineering", sub_major="TEST")
             with pytest.raises(OperationalError):
                 repo.load_snapshot(2024)
+            with pytest.raises(OperationalError):
+                SqlCourseCatalogRepository.load_for_requirement(session, requirement_id=1)
     finally:
         engine.dispose()
 

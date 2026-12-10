@@ -129,7 +129,7 @@ result = match_courses_from_repository(inputs, repo, admission_year=2024)
 
 - `program`·`sub_major`는 키워드 필수 인자이며 기본값이 없다. 세션 수명은 호출자가 관리한다.
 - 인스턴스 하나는 `GraduationRequirement` 하나(입학년도·프로그램·세부전공)만 읽는다. 범위가 없으면 `LookupError`이며 다른 학번·프로그램으로 대체하지 않는다.
-- 공학 판정은 공학·일반 요건을 모두 보므로 `program="engineering"`과 `program="general"` 저장소를 각각 만들어 범위별로 매칭한다.
+- `/evaluate`는 규칙 번들에서 조회한 프로그램별 `requirement_id`로 스냅샷을 읽는다. 공학 판정은 공학·일반 스냅샷을 각각 사용하고, 일반 판정은 일반 스냅샷만 사용한다.
   DTO에 `requirement_id`가 없어 두 범위를 한 스냅샷에 합치면 한 프로그램에만 적용되는 대체 관계가 다른 프로그램 판정에 섞이기 때문이다.
 - 과목번호: `course_numbers` 테이블에서 `review_status='verified'`인 번호만 스냅샷 과목의 `course_numbers`에 싣는다. 번호는 과목 단위 사실이라 요건 범위가 아닌 번호 자체의 검증 기록(확인자·확인일)을 기준으로 하며, 스냅샷에 포함된 과목의 번호만 읽는다. pending·needs_clarification·rejected는 제외한다. 기존 `Course.course_code`는 매칭에 쓰지 않는다([DB 스키마](db-schema.md#과목번호)).
 - 과목: Course에는 입학년도가 없으므로 해당 요건의 영역(`requirement_category_courses`)·과목 그룹(`course_group_requirement_courses`)에 연결된 과목과, 포함된 대체 관계의 양쪽 과목만 넣는다.

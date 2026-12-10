@@ -26,7 +26,6 @@ from app.models import (
     CourseGroupRequirement,
     CourseGroupRequirementCourse,
     CourseNumber,
-    GraduationRequirement,
     RequirementCategory,
     RequirementCategoryCourse,
     RequirementSource,
@@ -43,7 +42,7 @@ from app.schemas.course_matching import (
     CourseEquivalence as EquivalenceDTO,
 )
 from app.services.rule_errors import InvalidRuleDataError
-from app.services.rule_repository import RuleScopeNotFound
+from app.services.rule_repository import get_graduation_requirement
 
 VERIFIED = "verified"
 
@@ -81,9 +80,17 @@ class SqlCourseCatalogRepository:
     def load_snapshot(self, admission_year: int) -> CourseCatalogSnapshot:
         if isinstance(admission_year, bool) or not isinstance(admission_year, int):
             raise TypeError("admission_year must be an int")
-        requirement_id = self._requirement_id(admission_year)
+        requirement = get_graduation_requirement(
+            self._session, admission_year, self._program, self._sub_major
+        )
+        return self.load_for_requirement(self._session, requirement_id=requirement.requirement_id)
 
-        equivalence_rows = self._session.execute(
+    @classmethod
+    def load_for_requirement(
+        cls, session: Session, *, requirement_id: int
+    ) -> CourseCatalogSnapshot:
+        """Build the catalog for a requirement already resolved by the caller."""
+        equivalence_rows = session.execute(
             select(CourseEquivalence, SourceDocument.url)
             .join(SourceDocument, SourceDocument.source_id == CourseEquivalence.source_id)
             .join(
@@ -100,17 +107,17 @@ class SqlCourseCatalogRepository:
             .order_by(CourseEquivalence.equivalence_id)
         ).all()
 
-        course_ids = set(self._session.scalars(self._curriculum_course_ids(requirement_id)))
+        course_ids = set(session.scalars(cls._curriculum_course_ids(requirement_id)))
         for relation, _ in equivalence_rows:
             # A verified relation's completed course (often an old course) must be
             # matchable, so both endpoints join the catalog.
             course_ids.update((relation.completed_course_id, relation.recognized_course_id))
 
-        courses = self._session.scalars(
+        courses = session.scalars(
             select(Course).where(Course.course_id.in_(course_ids)).order_by(Course.course_id)
         ).all()
         numbers_by_course: dict[int, list[str]] = {}
-        for number_course_id, number in self._session.execute(
+        for number_course_id, number in session.execute(
             select(CourseNumber.course_id, CourseNumber.course_number)
             .where(
                 CourseNumber.course_id.in_(course_ids),
@@ -119,7 +126,7 @@ class SqlCourseCatalogRepository:
             .order_by(CourseNumber.course_number)
         ):
             numbers_by_course.setdefault(number_course_id, []).append(number)
-        alias_rows = self._session.execute(
+        alias_rows = session.execute(
             select(CourseAlias, SourceDocument.url)
             .join(SourceDocument, SourceDocument.source_id == CourseAlias.source_id)
             .join(RequirementSource, RequirementSource.source_id == CourseAlias.source_id)
@@ -160,19 +167,6 @@ class SqlCourseCatalogRepository:
             )
         except ValidationError as exc:
             raise InvalidRuleDataError("Invalid catalog rows") from exc
-
-    def _requirement_id(self, admission_year: int) -> int:
-        requirement_id = self._session.scalar(
-            select(GraduationRequirement.requirement_id).filter_by(
-                admission_year=admission_year, program=self._program, sub_major=self._sub_major
-            )
-        )
-        if requirement_id is None:
-            # Never substitute another admission year or program.
-            raise RuleScopeNotFound(
-                f"No requirement scope: {admission_year}/{self._program}/{self._sub_major}"
-            )
-        return requirement_id
 
     @staticmethod
     def _curriculum_course_ids(requirement_id: int):
