@@ -82,14 +82,14 @@ export default function ResultsPage() {
     if (!planned) return;
     void reevaluate(
       [...courses, planned],
-      `'${course.name}'을(를) 수강 예정에 추가했습니다(이수구분 ${category}).`,
+      `수강 예정에 추가했습니다: ${course.name} (이수구분 ${category})`,
     );
   };
   const removePlanned = (index: number) => {
     const name = courses[index]?.name ?? '';
     void reevaluate(
       courses.filter((_, i) => i !== index),
-      `'${name}'을(를) 수강 예정에서 뺐습니다.`,
+      `수강 예정에서 뺐습니다: ${name}`,
     );
   };
 

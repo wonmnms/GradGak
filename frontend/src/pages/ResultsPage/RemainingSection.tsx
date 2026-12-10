@@ -1,17 +1,16 @@
 import { useState } from 'react';
-import { findPlannedCourse, isPlannedCourse, plannedCategoryFor } from '../../context/plan';
+import { findPlannedCourse, isPlannedCourse } from '../../context/plan';
 import type { Course } from '../../types/api';
 import {
   CANDIDATE_PREVIEW_COUNT,
   collectRemaining,
   countPending,
-  countedCreditsLabel,
   formatCredit,
   remainingCoursesLabel,
   visibleCandidates,
 } from './results.presentation';
-import type { RemainingItem } from './results.presentation';
-import type { CreditCategory, EvaluationResult, RemainingCourse } from './result.types';
+import type { Candidate, RemainingItem } from './results.presentation';
+import type { EvaluationResult, RemainingCourse } from './result.types';
 import styles from './ResultsPage.module.css';
 
 export interface PlanActions {
@@ -23,27 +22,28 @@ export interface PlanActions {
   onRemove: (index: number) => void;
 }
 
-function CandidateList({ category, plan }: { category: CreditCategory; plan: PlanActions }) {
+function CandidateList({ candidates: all, plan }: { candidates: Candidate[]; plan: PlanActions }) {
   const [expanded, setExpanded] = useState(false);
-  const all = category.remaining_courses;
   const shown = visibleCandidates(all, expanded);
   const unknownCategory = all.some(
-    (course) => plannedCategoryFor(category.id, course.name) === null,
+    (course) => course.classification === null || course.credits === null,
   );
   return (
     <div className={styles.candidates}>
       <p className={styles.candidatesTitle}>{remainingCoursesLabel(all)}</p>
       <ul>
         {shown.map((course, index) => {
-          const counted = countedCreditsLabel(category, course);
           const plannedIndex = findPlannedCourse(plan.courses, course);
-          const courseCategory = plannedCategoryFor(category.id, course.name);
+          const courseCategory = course.classification;
           return (
             <li key={course.name + index}>
               <div className={styles.candidateName}>
                 <span>{course.name}</span>
                 <span className={styles.candidateMeta}>
-                  {formatCredit(course.credits)}학점{counted && ' · ' + counted}
+                  {course.credits === null
+                    ? '학점 정보 없음'
+                    : formatCredit(course.credits) + '학점'}
+                  {course.detail && ' · ' + course.detail}
                 </span>
               </div>
               {plannedIndex >= 0 ? (
@@ -95,7 +95,7 @@ function CandidateList({ category, plan }: { category: CreditCategory; plan: Pla
 }
 
 function RemainingCard({ item, plan }: { item: RemainingItem; plan: PlanActions }) {
-  const candidates = item.category?.remaining_courses ?? [];
+  const { candidates } = item;
   return (
     <li className={styles.remainingCard}>
       <div className={styles.remainingHead}>
@@ -108,9 +108,7 @@ function RemainingCard({ item, plan }: { item: RemainingItem; plan: PlanActions 
           {item.shortage}
         </strong>
       </div>
-      {item.category && candidates.length > 0 && (
-        <CandidateList category={item.category} plan={plan} />
-      )}
+      {candidates.length > 0 && <CandidateList candidates={candidates} plan={plan} />}
     </li>
   );
 }

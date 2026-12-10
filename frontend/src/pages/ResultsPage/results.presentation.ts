@@ -1,3 +1,4 @@
+import { CATEGORY_OPTIONS, plannedCategoryFor } from '../../context/plan.ts';
 import type { Course } from '../../types/api';
 import type {
   CourseNotice,
@@ -88,16 +89,82 @@ export function splitUnmatched(
 }
 export const programShortLabels = { engineering: '공학', general: '일반' } as const;
 
+/** 남은 요건 카드에 보여 줄 들을 수 있는 과목 하나 */
+export interface Candidate extends RemainingCourse {
+  /** 영역 인정 학점 같은 부가 표시. 없으면 null */
+  detail: string | null;
+  /** 수강 예정으로 넣을 때 쓸 이수구분. 모르면 null이라 추가 버튼을 감춘다 */
+  classification: string | null;
+}
+
 /** "남은 요건" 카드 하나. 미충족 항목만 담는다 */
 export interface RemainingItem {
   key: string;
   label: string;
-  /** '공학'·'일반'·'공통' */
+  /** '공학'·'일반'·'공학·일반'·'공통' */
   scope: string;
   /** 예: '3학점 부족', '1과목 부족', '아직 충족하지 않음' */
   shortage: string;
-  /** 학점 영역이면 영역 결과(추천 과목 목록 포함) */
-  category: CreditCategory | null;
+  /** 들을 수 있는 과목. 영역은 remaining_courses, 과목 요건은 아직 이수하지 않은 지정 과목 */
+  candidates: Candidate[];
+}
+
+function categoryCandidates(category: CreditCategory): Candidate[] {
+  return category.remaining_courses.map((course) => ({
+    ...course,
+    detail: countedCreditsLabel(category, course),
+    classification: plannedCategoryFor(category.id, course.name),
+  }));
+}
+
+/** 학수번호(4자리 과목번호 또는 KLAS 학정번호)에서 과목번호 */
+function numberFromCode(code: string | null): string | null {
+  if (!code) return null;
+  const parts = code.trim().split('-');
+  if (parts.length === 4) return parts[2];
+  return parts.length === 1 && parts[0] ? parts[0] : null;
+}
+
+/**
+ * 과목 요건의 아직 이수하지 않은 과목. 학점·이수구분은 응답에 이미 있는 값만 쓴다:
+ * 같은 과목이 영역의 remaining_courses에 있으면 그 항목을, 없으면 missing_required_courses의 학점과
+ * 이수구분(전필·전선·교필·교선일 때만)을 쓴다. 학점을 모르면 추가 버튼 없이 이름만 보인다.
+ */
+function groupCandidates(group: CountRequirement, result: EvaluationResult): Candidate[] {
+  const categories = result.program_results.flatMap((program) => program.categories);
+  const missing = result.program_results.flatMap((program) => program.missing_required_courses);
+  return group.courses
+    .filter((course) => !course.completed)
+    .map((course) => {
+      const number = numberFromCode(course.course_code);
+      const same = (item: { name: string; course_numbers: string[] }) =>
+        item.name.trim() === course.name.trim() ||
+        (number !== null && item.course_numbers.includes(number));
+      for (const category of categories) {
+        const found = category.remaining_courses.find(same);
+        if (found) {
+          return {
+            ...found,
+            detail: countedCreditsLabel(category, found),
+            classification: plannedCategoryFor(category.id, found.name),
+          };
+        }
+      }
+      const listed = missing.find(
+        (item) =>
+          item.name.trim() === course.name.trim() ||
+          (number !== null && numberFromCode(item.course_code) === number),
+      );
+      const listedCategory = listed?.category?.trim() ?? '';
+      return {
+        name: course.name,
+        course_numbers: number === null ? [] : [number],
+        credits: listed?.credits ?? null,
+        counted_credits: null,
+        detail: null,
+        classification: CATEGORY_OPTIONS.includes(listedCategory) ? listedCategory : null,
+      };
+    });
 }
 
 function creditShortage(item: CreditRequirement): string {
@@ -120,19 +187,33 @@ export function collectRemaining(result: EvaluationResult): RemainingItem[] {
       label: item.label,
       scope: '공통',
       shortage: hasCourseCount(item) ? countShortage(item) : '아직 충족하지 않음',
-      category: null,
+      candidates: hasCourseCount(item) ? groupCandidates(item, result) : [],
     });
   }
+  // 공학·일반 총학점 부족량이 같으면 카드 하나로 합친다(다르면 따로 둔다).
+  const totals = result.program_results.filter((program) => program.total.status === 'unmet');
+  const mergeTotals =
+    totals.length === 2 && creditShortage(totals[0].total) === creditShortage(totals[1].total);
   for (const program of result.program_results) {
     const scope = programShortLabels[program.program];
     if (program.total.status === 'unmet') {
-      items.push({
-        key: program.program + '-total',
-        label: '총학점',
-        scope,
-        shortage: creditShortage(program.total),
-        category: null,
-      });
+      if (!mergeTotals) {
+        items.push({
+          key: program.program + '-total',
+          label: '총학점',
+          scope,
+          shortage: creditShortage(program.total),
+          candidates: [],
+        });
+      } else if (program === totals[0]) {
+        items.push({
+          key: 'total',
+          label: '총학점',
+          scope: totals.map((item) => programShortLabels[item.program]).join('·'),
+          shortage: creditShortage(program.total),
+          candidates: [],
+        });
+      }
     }
     for (const category of program.categories) {
       if (category.status !== 'unmet') continue;
@@ -141,7 +222,7 @@ export function collectRemaining(result: EvaluationResult): RemainingItem[] {
         label: category.label,
         scope,
         shortage: creditShortage(category),
-        category,
+        candidates: categoryCandidates(category),
       });
     }
     for (const group of program.course_groups) {
@@ -151,7 +232,7 @@ export function collectRemaining(result: EvaluationResult): RemainingItem[] {
         label: group.label,
         scope,
         shortage: countShortage(group),
-        category: null,
+        candidates: groupCandidates(group, result),
       });
     }
   }
