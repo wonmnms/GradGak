@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseProgram, parseSubMajor } from '../src/context/program.ts';
 import { combineStatus, getMockResults } from '../src/pages/ResultsPage/results.mock.ts';
+import { comparePlan } from '../src/pages/ResultsPage/results.comparison.ts';
 import {
   creditProgress,
   formatCredit,
@@ -42,6 +43,7 @@ test('mock 최상위 필드는 API 응답 계약과 같다', () => {
     'excluded_courses',
     'graduation_status',
     'pending_data',
+    'planned_included',
     'program_results',
     'unmatched_courses',
     'warnings',
@@ -288,4 +290,106 @@ test('총학점 요구·이수가 null이면 이수율을 0%가 아니라 —로
     progressLabel({ required: 130, earned: 65, remaining: 65, status: 'unmet' }),
     '총학점 기준 50% 이수',
   );
+});
+
+// ── 수강 계획 비교 ────────────────────────────────────
+const credit = (required, earned, status) => ({
+  required,
+  earned,
+  remaining: earned === null ? null : Math.max(0, required - earned),
+  status,
+});
+const programResult = (program, status, total, categories, groups = []) => ({
+  program,
+  status,
+  total,
+  categories,
+  course_groups: groups,
+  missing_required_courses: [],
+});
+const evaluation = (status, programs, common = [], planned = false) => ({
+  graduation_status: status,
+  common_requirements: common,
+  program_results: programs,
+  unmatched_courses: [],
+  excluded_courses: [],
+  pending_data: [],
+  warnings: [],
+  planned_included: planned,
+});
+const capstone = (status, done) => ({
+  id: 'required_capstone',
+  label: '캡스톤 택1',
+  status,
+  required_count: 1,
+  completed_count: done,
+  courses: [],
+});
+
+test('comparePlan은 총학점·영역의 현재→수강 후 값과 미충족→충족 변화를 표시한다', () => {
+  const topcit = [{ id: 'topcit', label: 'TOPCIT 응시', status: 'met' }];
+  const current = evaluation(
+    'unmet',
+    [
+      programResult(
+        'general',
+        'unmet',
+        credit(133, 127, 'unmet'),
+        [
+          { id: 'major', label: '전공', ...credit(60, 54, 'unmet') },
+          { id: 'general_education', label: '교양', ...credit(31, 31, 'met') },
+          { id: 'pending_area', label: '보류 영역', ...credit(10, null, 'pending') },
+        ],
+        [capstone('unmet', 0)],
+      ),
+    ],
+    topcit,
+  );
+  const simulated = evaluation(
+    'met',
+    [
+      programResult(
+        'general',
+        'met',
+        credit(133, 133, 'met'),
+        [
+          { id: 'major', label: '전공', ...credit(60, 60, 'met') },
+          { id: 'general_education', label: '교양', ...credit(31, 31, 'met') },
+          { id: 'pending_area', label: '보류 영역', ...credit(10, 10, 'met') },
+        ],
+        [capstone('met', 1)],
+      ),
+    ],
+    topcit,
+    true,
+  );
+  const comparison = comparePlan(current, simulated);
+  assert.equal(comparison.beforeStatus, 'unmet');
+  assert.equal(comparison.afterStatus, 'met');
+  const [program] = comparison.programs;
+  assert.deepEqual([program.beforeStatus, program.afterStatus], ['unmet', 'met']);
+  assert.deepEqual(
+    program.rows.map((row) => [row.id, row.required, row.before, row.after, row.becameMet]),
+    [
+      ['total', 133, 127, 133, true],
+      ['major', 60, 54, 60, true],
+      ['general_education', 31, 31, 31, false],
+      // 보류에서 충족은 '미충족 → 충족'이 아니므로 강조하지 않는다.
+      ['pending_area', 10, null, 10, false],
+    ],
+  );
+  assert.deepEqual(comparison.newlyMet, ['일반 총학점', '일반 전공', '일반 캡스톤 택1']);
+});
+
+test('comparePlan은 현재 결과에 없는 영역을 이전 값 없음으로 둔다', () => {
+  const current = evaluation('unmet', [
+    programResult('general', 'unmet', credit(133, 100, 'unmet'), []),
+  ]);
+  const simulated = evaluation('unmet', [
+    programResult('general', 'unmet', credit(133, 106, 'unmet'), [
+      { id: 'major', label: '전공', ...credit(60, 60, 'met') },
+    ]),
+  ]);
+  const [, major] = comparePlan(current, simulated).programs[0].rows;
+  assert.deepEqual([major.before, major.beforeStatus, major.becameMet], [null, null, false]);
 });

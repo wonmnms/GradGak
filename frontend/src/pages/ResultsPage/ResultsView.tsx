@@ -167,11 +167,14 @@ export default function ResultsView({
   result: EvaluationResult;
   onEdit: () => void;
 }) {
+  const simulated = result.planned_included;
   const summary = getResultSummary(result);
   return (
     <>
       <section className={styles.summaryCard} aria-labelledby="graduation-title" aria-live="polite">
-        <p className={styles.eyebrow}>최종 졸업 판정</p>
+        <p className={styles.eyebrow}>
+          {simulated ? '최종 졸업 판정 · 수강 예정 과목 반영(시뮬레이션)' : '최종 졸업 판정'}
+        </p>
         <h2 id="graduation-title" className={styles[summary.status]}>
           {summary.label}
         </h2>

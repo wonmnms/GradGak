@@ -185,5 +185,6 @@ export function getMockResults(
         : scenario === 'review'
           ? ['(일반프로그램 기준) 가상 과목의 PDF 학점과 과목 데이터 학점이 다릅니다.']
           : [],
+    planned_included: false,
   };
 }

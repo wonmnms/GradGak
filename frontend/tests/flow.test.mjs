@@ -3,7 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, toApiError } from '../src/api/errors.ts';
 import { describeApiError } from '../src/api/errorMessages.ts';
-import { buildMockEvaluation, createMockClient, MOCK_COURSES } from '../src/api/mock.ts';
+import {
+  buildMockEvaluation,
+  createMockClient,
+  MOCK_CATALOG,
+  MOCK_COURSES,
+} from '../src/api/mock.ts';
 import {
   admissionYearOptions,
   buildEvaluateRequest,
@@ -11,6 +16,15 @@ import {
   gradeOptionsFor,
   missingInputs,
 } from '../src/context/evaluation.ts';
+import {
+  evaluateWithPlan,
+  findSuggestion,
+  hasPlannedCourses,
+  isPlannedCourse,
+  plannedCourseCode,
+  suggestionFields,
+} from '../src/context/plan.ts';
+import { comparePlan } from '../src/pages/ResultsPage/results.comparison.ts';
 
 const completeDraft = {
   admissionYear: 2024,
@@ -156,4 +170,104 @@ test('mock 모드에서도 업로드 → 판정 흐름이 공통 클라이언트
     assert.match(describeApiError(error, 'evaluate').guide, /2024학번/);
     return true;
   });
+});
+
+// ── 수강 예정 과목 시뮬레이션 ─────────────────────────
+test('성적이 없거나 빈 과목만 수강 예정으로 본다', () => {
+  assert.equal(isPlannedCourse({ grade: null }), true);
+  assert.equal(isPlannedCourse({ grade: '  ' }), true);
+  for (const grade of ['A0', 'F', 'NP', 'C+(삭제)'])
+    assert.equal(isPlannedCourse({ grade }), false);
+  assert.equal(hasPlannedCourses([{ grade: 'A0' }, { grade: null }]), true);
+  assert.equal(hasPlannedCourses([{ grade: 'A0' }]), false);
+  assert.equal(hasPlannedCourses([]), false);
+});
+
+test('자동완성 과목을 고르면 KLAS 학정번호 형식의 학수번호와 학점을 채운다', () => {
+  const [withNumber, , withoutNumber] = MOCK_CATALOG;
+  assert.equal(findSuggestion(MOCK_CATALOG, ` ${withNumber.name} `), withNumber);
+  assert.equal(findSuggestion(MOCK_CATALOG, '없는 과목'), null);
+  const fields = suggestionFields(withNumber);
+  assert.deepEqual(fields, {
+    name: withNumber.name,
+    course_code: '0000-0-9001-00',
+    credits: 3,
+  });
+  // 서버 매칭 형식: 학과코드(4)-난이도(1)-과목번호(4)-분반(2)
+  assert.match(fields.course_code, /^[0-9A-Za-z]{4}-[0-9A-Za-z]-9001-[0-9A-Za-z]{2}$/);
+  assert.equal(suggestionFields(withoutNumber).course_code, null);
+  assert.equal(plannedCourseCode('Z901'), '0000-0-Z901-00');
+});
+
+test('수강 예정 과목이 없으면 /evaluate를 한 번만, include_planned 없이 호출한다', async () => {
+  const calls = [];
+  const client = {
+    async evaluate(request) {
+      calls.push(request);
+      return buildMockEvaluation(request);
+    },
+  };
+  const courses = MOCK_COURSES.filter((course) => course.grade !== null);
+  const outcome = await evaluateWithPlan(client, buildEvaluateRequest(completeDraft, courses));
+  assert.equal(calls.length, 1);
+  assert.equal('include_planned' in calls[0], false);
+  assert.equal(outcome.simulated, null);
+});
+
+test('mock 모드: 수강 예정 과목을 추가하면 현재·시뮬레이션 결과를 함께 받아 비교한다', async () => {
+  const client = createMockClient();
+  const parsed = await client.parseTranscript(new Blob(['%PDF-1.7 mock']));
+  const catalog = await client.listCourses({
+    admission_year: 2024,
+    program: 'engineering',
+    sub_major: 'ai',
+  });
+  const fields = suggestionFields(findSuggestion(catalog, '가상과목 E'));
+  const planned = {
+    year: 2026,
+    term: '1',
+    ...fields,
+    category: '전선',
+    grade: null,
+    is_retake: false,
+  };
+  const courses = [...parsed.courses, planned];
+  const request = buildEvaluateRequest(completeDraft, courses);
+  const { current, simulated } = await evaluateWithPlan(client, request);
+
+  assert.equal(current.planned_included, false);
+  assert.equal(simulated.planned_included, true);
+  assert.match(simulated.warnings[0], /시뮬레이션/);
+  // 수강 예정 과목(MOCK_COURSES의 가상과목 D 3학점 + 가상과목 E 3학점)이 시뮬레이션에서만 들어간다.
+  const before = current.program_results[0].total.earned;
+  assert.equal(simulated.program_results[0].total.earned, before + 6);
+  const plannedIndex = courses.length - 1;
+  assert.ok(current.excluded_courses.some((notice) => notice.index === plannedIndex));
+  assert.ok(simulated.excluded_courses.every((notice) => notice.index !== plannedIndex));
+
+  const comparison = comparePlan(current, simulated);
+  assert.deepEqual(
+    comparison.programs.map((program) => program.program),
+    ['engineering', 'general'],
+  );
+  const total = comparison.programs[0].rows[0];
+  assert.deepEqual([total.id, total.before, total.after], ['total', before, before + 6]);
+
+  await assert.rejects(
+    client.listCourses({ admission_year: 2023, program: 'general', sub_major: 'ai' }),
+    (error) => error.code === 'UNSUPPORTED_ADMISSION_YEAR',
+  );
+});
+
+test('시뮬레이션 요청 하나라도 실패하면 결과를 일부만 돌려주지 않는다', async () => {
+  const client = {
+    async evaluate(request) {
+      if (request.include_planned) throw new ApiError({ kind: 'network' });
+      return buildMockEvaluation(request);
+    },
+  };
+  await assert.rejects(
+    evaluateWithPlan(client, buildEvaluateRequest(completeDraft, MOCK_COURSES)),
+    (error) => error instanceof ApiError && error.kind === 'network',
+  );
 });

@@ -1151,3 +1151,95 @@ def test_unverified_notes_warn_for_general_only_request():
 def test_bundle_without_unverified_notes_adds_no_warning():
     result = evaluate(make_bundle("general", "software"), [], True, True)
     assert not any(w.startswith("확인되지 않은 조건") for w in result.warnings)
+
+
+# --- 수강 예정 과목 시뮬레이션 (include_planned) --------------------------------
+
+
+def _simulate(bundle, completed, include_planned):
+    completed = {row["program"]: completed for row in bundle["program_results"]}
+    return evaluate_by_program(bundle, completed, True, True, include_planned=include_planned)
+
+
+def test_planned_courses_count_only_with_flag():
+    completed = courses((1, 3, "A0"), (2, 3, None), (3, 3, ""))
+    bundle = make_bundle("general", "ai")
+
+    current = _simulate(bundle, completed, include_planned=False)
+    assert current.program_results[0].total.earned == 3
+    assert common_by_id(current)["sub_major_required"].completed_count == 1
+    assert [n.index for n in current.excluded_courses] == [1, 2]
+    assert current.planned_included is False
+    assert evaluation.PLANNED_WARNING not in current.warnings
+
+    simulated = _simulate(bundle, completed, include_planned=True)
+    assert simulated.program_results[0].total.earned == 9
+    group = common_by_id(simulated)["sub_major_required"]
+    assert (group.completed_count, group.status) == (3, STATUS_MET)
+    assert simulated.excluded_courses == []
+    assert simulated.planned_included is True
+    assert simulated.warnings[0] == evaluation.PLANNED_WARNING
+    assert simulated.warnings.count(evaluation.PLANNED_WARNING) == 1
+
+
+def test_planned_courses_fill_categories_and_required_courses():
+    bundle = make_bundle("engineering", "software")
+    for program in bundle["program_results"]:
+        program["categories"] = [
+            {
+                "code": "virtual_area",
+                "min_credits": 6,
+                "count_method": "classification",
+                "classifications": ["전선"],
+            }
+        ]
+    completed = [
+        EvaluationCourse(
+            index=0, course_id=11, name="가상필수A", credits=3, grade=None, category="전선"
+        ),
+        EvaluationCourse(
+            index=1, course_id=90, name="가상과목", credits=3, grade=None, category="전선"
+        ),
+    ]
+    current = _simulate(bundle, completed, include_planned=False).program_results[0]
+    assert current.categories[0].earned == 0
+    assert {m.name for m in current.missing_required_courses} == {"가상필수A", "가상필수B"}
+
+    simulated = _simulate(bundle, completed, include_planned=True).program_results[0]
+    assert (simulated.categories[0].earned, simulated.categories[0].status) == (6, STATUS_MET)
+    groups = {g.id: g.status for g in simulated.course_groups}
+    assert groups["required_a"] == STATUS_MET
+    assert [m.name for m in simulated.missing_required_courses] == ["가상필수B"]
+
+
+def test_planned_row_of_completed_course_counts_once():
+    completed = courses((1, 3, "B0"), (1, 3, None))
+    result = _simulate(make_bundle("general", "ai"), completed, include_planned=True)
+    assert result.program_results[0].total.earned == 3
+    assert common_by_id(result)["sub_major_required"].completed_count == 1
+    [notice] = result.excluded_courses
+    assert notice.index == 1
+    assert notice.reason == evaluation.PLANNED_ALREADY_COMPLETED_REASON.format(index=0)
+
+
+def test_same_planned_course_twice_counts_once():
+    completed = courses((1, 3, None), (1, 3, None))
+    result = _simulate(make_bundle("general", "ai"), completed, include_planned=True)
+    assert result.program_results[0].total.earned == 3
+    assert [n.index for n in result.excluded_courses] == [1]
+
+
+@pytest.mark.parametrize("grade", ["F", "NP", "C+(삭제)", "(삭제)", "X?"])
+def test_include_planned_does_not_change_other_non_recognized_grades(grade):
+    completed = courses((1, 3, grade), (90, 3, "A0"))
+    result = _simulate(make_bundle("general", "ai"), completed, include_planned=True)
+    assert result.program_results[0].total.earned == 3
+    assert common_by_id(result)["sub_major_required"].completed_count == 0
+    assert [n.index for n in result.excluded_courses] == [0]
+
+
+def test_planned_retake_after_f_counts_once():
+    completed = courses((1, 3, "F"), (1, 3, None, True))
+    result = _simulate(make_bundle("general", "ai"), completed, include_planned=True)
+    assert result.program_results[0].total.earned == 3
+    assert common_by_id(result)["sub_major_required"].completed_count == 1

@@ -17,7 +17,7 @@ from app.services.sql_course_catalog import SqlCourseCatalogRepository
 router = APIRouter(tags=["evaluate"])
 
 
-def _unsupported(session: Session, admission_year: int) -> HTTPException:
+def unsupported_error(session: Session, admission_year: int) -> HTTPException:
     # 내부 예외 메시지(범위·ID)는 응답에 넣지 않는다.
     if not has_admission_year(session, admission_year):
         detail = {
@@ -32,7 +32,7 @@ def _unsupported(session: Session, admission_year: int) -> HTTPException:
     return HTTPException(status_code=400, detail=detail)
 
 
-def _invalid_rule_data() -> HTTPException:
+def invalid_rule_data_error() -> HTTPException:
     # 카탈로그·규칙 데이터 결함. 내부 예외 메시지는 응답에 넣지 않는다.
     detail = {
         "code": "INVALID_RULE_DATA",
@@ -67,13 +67,19 @@ def evaluate_graduation(
             for scope in rule_bundle["program_results"]
         }
         completed, duplicates = build_scope_inputs(request.courses, scope_results)
-        result = evaluate(rule_bundle, completed, request.thesis_passed, request.topcit_taken)
+        result = evaluate(
+            rule_bundle,
+            completed,
+            request.thesis_passed,
+            request.topcit_taken,
+            include_planned=request.include_planned,
+        )
     except RuleScopeNotFound as exc:
-        raise _unsupported(session, request.admission_year) from exc
+        raise unsupported_error(session, request.admission_year) from exc
     except (InvalidRuleDataError, CatalogValidationError) as exc:
         # 범위는 있는데 규칙·카탈로그 데이터가 불완전하거나 모순이다. 그 밖의 예외(코드 버그)는
         # 삼키지 않고 그대로 전파한다.
-        raise _invalid_rule_data() from exc
+        raise invalid_rule_data_error() from exc
     result.excluded_courses = sorted(
         [*result.excluded_courses, *duplicates], key=lambda notice: notice.index
     )

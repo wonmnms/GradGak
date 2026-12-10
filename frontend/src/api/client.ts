@@ -1,4 +1,10 @@
-import type { EvaluateRequest, EvaluationResult, TranscriptParseResponse } from '../types/api';
+import type {
+  CatalogCourseItem,
+  CourseCatalogQuery,
+  EvaluateRequest,
+  EvaluationResult,
+  TranscriptParseResponse,
+} from '../types/api';
 import { ApiError, toApiError } from './errors.ts';
 
 export interface RequestOptions {
@@ -10,6 +16,8 @@ export interface RequestOptions {
 export interface ApiClient {
   parseTranscript(file: Blob, options?: RequestOptions): Promise<TranscriptParseResponse>;
   evaluate(request: EvaluateRequest, options?: RequestOptions): Promise<EvaluationResult>;
+  /** 수강 예정 과목 자동완성용 과목 목록(GET /courses) */
+  listCourses(query: CourseCatalogQuery, options?: RequestOptions): Promise<CatalogCourseItem[]>;
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -75,6 +83,18 @@ export function createHttpClient(baseUrl: string, fetchImpl: FetchLike = fetch):
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         },
+        options?.signal,
+      );
+    },
+    listCourses(query, options) {
+      const params = new URLSearchParams({
+        admission_year: String(query.admission_year),
+        program: query.program,
+        sub_major: query.sub_major,
+      });
+      return request<CatalogCourseItem[]>(
+        `/courses?${params.toString()}`,
+        { method: 'GET' },
         options?.signal,
       );
     },

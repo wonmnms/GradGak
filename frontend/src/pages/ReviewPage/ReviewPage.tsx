@@ -13,7 +13,15 @@ import {
   gradeOptionsFor,
   missingInputs,
 } from '../../context/evaluation';
-import type { Course } from '../../types/api';
+import {
+  CATEGORY_OPTIONS,
+  evaluateWithPlan,
+  findSuggestion,
+  hasPlannedCourses,
+  isPlannedCourse,
+  suggestionFields,
+} from '../../context/plan';
+import type { CatalogCourseItem, Course } from '../../types/api';
 import styles from './ReviewPage.module.css';
 
 type CourseForm = {
@@ -27,9 +35,13 @@ type CourseForm = {
   is_retake: boolean;
 };
 
-function toForm(course?: Course): CourseForm {
+type SuggestionState =
+  | { status: 'idle' | 'loading' | 'error' }
+  | { status: 'ready'; key: string; items: CatalogCourseItem[] };
+
+function toForm(course?: Course, defaultYear = 2024): CourseForm {
   return {
-    year: String(course?.year ?? 2024),
+    year: String(course?.year ?? defaultYear),
     term: course?.term ?? '1',
     course_code: course?.course_code ?? '',
     name: course?.name ?? '',
@@ -68,12 +80,21 @@ export default function ReviewPage() {
   const [editIndex, setEditIndex] = useState<number | null>(null);
   const [form, setForm] = useState<CourseForm>(toForm());
   const [formError, setFormError] = useState('');
+  const [plannedMode, setPlannedMode] = useState(false);
+  const [suggestions, setSuggestions] = useState<SuggestionState>({ status: 'idle' });
+  const suggestionControllerRef = useRef<AbortController | null>(null);
   const [evaluating, setEvaluating] = useState(false);
   const [evaluateError, setEvaluateError] = useState<ErrorView | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
-  // 화면을 떠나면 진행 중인 판정 요청을 취소한다.
-  useEffect(() => () => controllerRef.current?.abort(), []);
+  // 화면을 떠나면 진행 중인 판정·과목 목록 요청을 취소한다.
+  useEffect(
+    () => () => {
+      controllerRef.current?.abort();
+      suggestionControllerRef.current?.abort();
+    },
+    [],
+  );
 
   if (!transcript) {
     return (
@@ -125,10 +146,66 @@ export default function ReviewPage() {
 
   const openEditor = (index: number) => {
     setEditIndex(index);
+    setPlannedMode(false);
     setForm(toForm(index === -1 ? undefined : courses[index]));
     setFormError('');
   };
+
+  const suggestionScope =
+    draft.admissionYear !== null && draft.program !== '' && draft.subMajor !== ''
+      ? {
+          admission_year: draft.admissionYear,
+          program: draft.program,
+          sub_major: draft.subMajor,
+        }
+      : null;
+  const suggestionKey = suggestionScope
+    ? `${suggestionScope.admission_year}-${suggestionScope.program}-${suggestionScope.sub_major}`
+    : '';
+  const suggestionItems =
+    suggestions.status === 'ready' && suggestions.key === suggestionKey ? suggestions.items : [];
+
+  async function loadSuggestions() {
+    if (!suggestionScope) return;
+    if (suggestions.status === 'ready' && suggestions.key === suggestionKey) return;
+    suggestionControllerRef.current?.abort();
+    const controller = new AbortController();
+    suggestionControllerRef.current = controller;
+    setSuggestions({ status: 'loading' });
+    try {
+      const items = await api.listCourses(suggestionScope, { signal: controller.signal });
+      setSuggestions({ status: 'ready', key: suggestionKey, items });
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.kind === 'aborted') return;
+      setSuggestions({ status: 'error' });
+    }
+  }
+
+  // 수강 예정 과목: 성적 미확정(null)으로 추가하고, 과목명 자동완성을 불러온다.
+  const openPlannedEditor = () => {
+    setEditIndex(-1);
+    setPlannedMode(true);
+    setForm({ ...toForm(undefined, new Date().getFullYear()), category: '', grade: '' });
+    setFormError('');
+    void loadSuggestions();
+  };
+
+  const changeName = (name: string) => {
+    const item = findSuggestion(suggestionItems, name);
+    if (!item) {
+      updateForm('name', name);
+      return;
+    }
+    const fields = suggestionFields(item);
+    setForm((before) => ({
+      ...before,
+      name: fields.name,
+      course_code: fields.course_code ?? '',
+      credits: fields.credits === null ? before.credits : String(fields.credits),
+    }));
+  };
   const totalCredits = courses.reduce((sum, c) => sum + c.credits, 0);
+  const plannedCount = courses.filter(isPlannedCourse).length;
   const missing = missingInputs(draft, courses);
   const request = buildEvaluateRequest(draft, courses);
   const yearOptions = admissionYearOptions(transcript.admission_year);
@@ -142,8 +219,9 @@ export default function ReviewPage() {
     setEvaluating(true);
     setEvaluateError(null);
     try {
-      const evaluation = await api.evaluate(request, { signal: controller.signal });
-      setResult(evaluation);
+      // 수강 예정 과목이 있으면 현재 상태와 시뮬레이션을 함께 판정한다.
+      const outcome = await evaluateWithPlan(api, request, { signal: controller.signal });
+      setResult(outcome.current, outcome.simulated);
       navigate('/results');
     } catch (caught) {
       if (caught instanceof ApiError && caught.kind === 'aborted') return;
@@ -182,10 +260,20 @@ export default function ReviewPage() {
             <h2 id="course-heading">이수과목 목록</h2>
             <p className={styles.muted}>
               {courses.length}과목 · 합계 {totalCredits}학점 (취득 인정 학점이 아닌 단순 합계)
+              {plannedCount > 0 && ` · 수강 예정 ${plannedCount}과목`}
             </p>
           </div>
-          <Button onClick={() => openEditor(-1)}>+ 과목 추가</Button>
+          <div className={styles.headerActions}>
+            <Button variant="secondary" onClick={() => openEditor(-1)}>
+              + 과목 추가
+            </Button>
+            <Button onClick={openPlannedEditor}>+ 수강 예정 과목 추가</Button>
+          </div>
         </div>
+        <p className={styles.hint}>
+          성적이 미확정인 과목은 수강 예정으로 봅니다. 수강 예정 과목이 있으면 결과 화면에서 현재
+          상태와 수강 후 예상 결과를 비교해 보여 줍니다.
+        </p>
         {courses.length === 0 ? (
           <p className={styles.muted}>
             추출된 과목이 없습니다. PDF가 올바른지 확인하고 필요한 과목을 직접 추가해 주세요.
@@ -205,7 +293,10 @@ export default function ReviewPage() {
               </thead>
               <tbody>
                 {courses.map((c, i) => (
-                  <tr key={`${c.year}-${c.term}-${c.course_code ?? c.name}-${i}`}>
+                  <tr
+                    key={`${c.year}-${c.term}-${c.course_code ?? c.name}-${i}`}
+                    className={isPlannedCourse(c) ? styles.plannedRow : undefined}
+                  >
                     <td>
                       {c.year} ·{' '}
                       {c.term === '1'
@@ -219,6 +310,7 @@ export default function ReviewPage() {
                     <td>
                       <strong>{c.name}</strong>
                       {c.is_retake && <span className={styles.retake}> 재수강</span>}
+                      {isPlannedCourse(c) && <span className={styles.plannedTag}>수강 예정</span>}
                       {c.course_code && <small>{c.course_code}</small>}
                     </td>
                     <td>{c.category}</td>
@@ -249,7 +341,20 @@ export default function ReviewPage() {
       </section>
       {editIndex !== null && (
         <section className={styles.card} aria-label="과목 편집">
-          <h2>{editIndex === -1 ? '과목 추가' : '과목 수정'}</h2>
+          <h2>
+            {editIndex === -1 ? (plannedMode ? '수강 예정 과목 추가' : '과목 추가') : '과목 수정'}
+          </h2>
+          {plannedMode && (
+            <p className={styles.hint}>
+              {suggestionScope === null
+                ? '아래 졸업요건 확인 정보에서 입학년도·프로그램·세부전공을 고르면 과목명 자동완성을 쓸 수 있습니다. 과목명·학점은 직접 입력해도 됩니다.'
+                : suggestions.status === 'loading'
+                  ? '과목 목록을 불러오는 중입니다…'
+                  : suggestions.status === 'error'
+                    ? '과목 목록을 불러오지 못했습니다. 과목명·학점을 직접 입력해 주세요.'
+                    : '과목명을 입력하면 과목 목록에서 고를 수 있습니다. 고르면 학수번호와 학점이 채워집니다.'}
+            </p>
+          )}
           <form onSubmit={saveCourse} className={styles.editor}>
             <label>
               수강 연도
@@ -285,18 +390,45 @@ export default function ReviewPage() {
               과목명
               <input
                 value={form.name}
-                onChange={(e) => updateForm('name', e.target.value)}
+                onChange={(e) => changeName(e.target.value)}
+                list={suggestionItems.length > 0 ? 'course-suggestions' : undefined}
+                autoComplete="off"
                 required
               />
+              {suggestionItems.length > 0 && (
+                <datalist id="course-suggestions">
+                  {suggestionItems.map((item, index) => (
+                    <option key={`${item.name}-${index}`} value={item.name}>
+                      {[
+                        item.course_numbers.join('·'),
+                        item.credits === null ? '' : `${item.credits}학점`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </option>
+                  ))}
+                </datalist>
+              )}
             </label>
             <label>
               이수구분 (PDF 표기)
               <input
                 value={form.category}
                 onChange={(e) => updateForm('category', e.target.value)}
-                placeholder="예: 전필, 전선"
+                list="category-options"
+                placeholder="예: 전필, 전선, 교필, 교선"
                 required
               />
+              <datalist id="category-options">
+                {CATEGORY_OPTIONS.map((option) => (
+                  <option key={option} value={option} />
+                ))}
+              </datalist>
+              {plannedMode && (
+                <span className={styles.fieldHint}>
+                  이수구분에 따라 학점이 들어가는 영역(전공·교양 등)이 정해집니다.
+                </span>
+              )}
             </label>
             <label>
               학점
@@ -422,7 +554,9 @@ export default function ReviewPage() {
         <div className={styles.next}>
           <p className={styles.muted} aria-live="polite">
             {evaluating
-              ? '졸업요건을 판정하고 있습니다…'
+              ? hasPlannedCourses(courses)
+                ? '현재 상태와 수강 예정 과목 반영 결과를 판정하고 있습니다…'
+                : '졸업요건을 판정하고 있습니다…'
               : request
                 ? '입력값이 준비되었습니다. 판정 후에도 이 화면으로 돌아와 수정할 수 있습니다.'
                 : `다음 항목을 입력해 주세요: ${missing.join(', ')}`}
