@@ -87,6 +87,19 @@ ALLOWED_CREDITS_WARNING = (
     "구분할 수 없어 자동으로 제외하지 않았으니 확인하세요."
 )
 
+# 수강 예정 과목 시뮬레이션 (Phase 2, 요구사항 1.5). 호출자가 include_planned=True를 넘길 때만
+# 성적이 없는(None·빈 값) 행을 이수한 것으로 보고 총학점·영역·과목 그룹·필수과목에 모두 넣는다.
+# F·NP·"(삭제)" 등 다른 비인정 성적과 재수강 중복 제거는 그대로 적용한다. 이미 인정된 이수 행과
+# 같은 과목(`_group_courses` 기준)인 수강 예정 행은 세지 않고, 같은 수강 예정 과목은 한 번만 센다.
+PLANNED_WARNING = (
+    "수강 예정 과목(성적 없음)을 이수한 것으로 가정해 계산한 시뮬레이션 결과입니다. "
+    "현재 이수 상태가 아닙니다."
+)
+PLANNED_ALREADY_COMPLETED_REASON = (
+    "이미 이수한 과목({index}번)과 같은 과목이라 수강 예정 행은 세지 않았습니다."
+)
+PLANNED_DUPLICATE_REASON = "같은 수강 예정 과목({index}번)과 중복되어 한 번만 반영했습니다."
+
 
 def grade_exclusion_reason(grade: str | None) -> str | None:
     """성적 때문에 인정하지 않으면 사유를, 인정하면 None을 반환한다."""
@@ -96,6 +109,37 @@ def grade_exclusion_reason(grade: str | None) -> str | None:
     if not normalized:
         return "성적이 없어(수강 예정 또는 빈 값) 학점·이수로 인정하지 않았습니다."
     return f"성적 '{normalized}'은(는) 학점·이수로 인정하지 않았습니다."
+
+
+def is_planned(course: EvaluationCourse) -> bool:
+    """성적이 없는 행(수강 예정 또는 성적 미확정)인지."""
+    return not (course.grade or "").strip()
+
+
+def _drop_planned_duplicates(
+    candidates: list[EvaluationCourse],
+) -> tuple[list[EvaluationCourse], list[CourseNotice]]:
+    """수강 예정 행 중 이미 인정된 이수 행이나 다른 수강 예정 행과 같은 과목인 행을 뺀다."""
+    keys = _group_courses(candidates)
+    first_completed: dict[tuple, EvaluationCourse] = {}
+    first_planned: dict[tuple, EvaluationCourse] = {}
+    for course in sorted(candidates, key=lambda c: c.index):
+        target = first_planned if is_planned(course) else first_completed
+        target.setdefault(keys[id(course)], course)
+    kept, dropped = [], []
+    for course in candidates:
+        key = keys[id(course)]
+        if not is_planned(course):
+            kept.append(course)
+        elif key in first_completed:
+            reason = PLANNED_ALREADY_COMPLETED_REASON.format(index=first_completed[key].index)
+            dropped.append(CourseNotice(index=course.index, name=course.name, reason=reason))
+        elif first_planned[key] is not course:
+            reason = PLANNED_DUPLICATE_REASON.format(index=first_planned[key].index)
+            dropped.append(CourseNotice(index=course.index, name=course.name, reason=reason))
+        else:
+            kept.append(course)
+    return kept, dropped
 
 
 def resolve_credits(
@@ -503,8 +547,15 @@ class _Prepared:
     warnings: list[str]
 
 
-def _prepare(completed: list[EvaluationCourse], catalog: dict[int, int | None]) -> _Prepared:
-    """성적·재수강·학점 정책을 적용해 인정 과목 id와 총학점을 구한다."""
+def _prepare(
+    completed: list[EvaluationCourse],
+    catalog: dict[int, int | None],
+    include_planned: bool = False,
+) -> _Prepared:
+    """성적·재수강·학점 정책을 적용해 인정 과목 id와 총학점을 구한다.
+
+    include_planned면 성적이 없는 행을 인정 성적처럼 다룬다(`PLANNED_WARNING` 참고).
+    """
     unmatched, excluded, warnings = [], [], []
     candidates = []
     for course in completed:
@@ -512,6 +563,8 @@ def _prepare(completed: list[EvaluationCourse], catalog: dict[int, int | None]) 
             reason = AMBIGUOUS_REASON if course.ambiguous else UNMATCHED_REASON
             unmatched.append(CourseNotice(index=course.index, name=course.name, reason=reason))
         reason = grade_exclusion_reason(course.grade)
+        if include_planned and is_planned(course):
+            reason = None
         if reason is not None:
             excluded.append(CourseNotice(index=course.index, name=course.name, reason=reason))
             continue
@@ -519,6 +572,9 @@ def _prepare(completed: list[EvaluationCourse], catalog: dict[int, int | None]) 
             continue
         candidates.append(course)
 
+    if include_planned:
+        candidates, planned_dropped = _drop_planned_duplicates(candidates)
+        excluded.extend(planned_dropped)
     kept, dropped, dup_warnings = deduplicate_retakes(candidates, completed)
     warnings.extend(dup_warnings)
     excluded.extend(CourseNotice(index=c.index, name=c.name, reason=r) for c, r in dropped)
@@ -603,6 +659,7 @@ def evaluate(
     completed: Mapping[str, Sequence[EvaluationCourse]],
     thesis_passed: bool,
     topcit_taken: bool,
+    include_planned: bool = False,
 ) -> EvaluationResult:
     """rule_bundle(`get_rule_bundle()` 반환값)과 이수과목으로 졸업요건을 판정한다.
 
@@ -614,6 +671,9 @@ def evaluate(
     호출 계약: 완전히 같은 중복 행(PDF 중복·입력 실수)은 엔진이 구분하지 못한다. 호출자는
     매칭 모듈의 `duplicate_inputs`에 해당하는 행을 엔진에 넣기 전에 제외해야 한다
     (`evaluation_input.build_scope_inputs`가 한다).
+
+    `include_planned`가 True면 성적이 없는 행(수강 예정)을 이수한 것으로 보는 시뮬레이션이다.
+    결과의 `planned_included`가 True가 되고 `PLANNED_WARNING`이 경고 맨 앞에 붙는다.
     """
     programs = [row["program"] for row in rule_bundle["program_results"]]
     missing = [program for program in programs if program not in completed]
@@ -621,7 +681,9 @@ def evaluate(
         raise ValueError(f"completed is missing programs: {', '.join(missing)}")
     by_program = {program: list(completed[program]) for program in programs}
     catalog = _catalog_credits(rule_bundle)
-    prepared = {program: _prepare(rows, catalog) for program, rows in by_program.items()}
+    prepared = {
+        program: _prepare(rows, catalog, include_planned) for program, rows in by_program.items()
+    }
 
     inputs = {"thesis_passed": thesis_passed, "topcit_taken": topcit_taken}
     common_recognized = prepared[programs[0]].recognized
@@ -644,6 +706,8 @@ def evaluate(
         )
 
     warnings = _merge_warnings({program: item.warnings for program, item in prepared.items()})
+    if include_planned:
+        warnings.insert(0, PLANNED_WARNING)
     statuses = [row.status for row in common] + [p.status for p in results]
     pending_data = list(rule_bundle.get("pending_data") or [])
     if not rule_bundle.get("data_complete", False):
@@ -658,4 +722,5 @@ def evaluate(
         excluded_courses=_merge_notices({p: item.excluded for p, item in prepared.items()}),
         pending_data=pending_data,
         warnings=warnings,
+        planned_included=include_planned,
     )

@@ -642,3 +642,64 @@ def test_malformed_course_code_is_unmatched_even_if_name_matches(client):
     body = client.post("/evaluate", json=_request("general", [original])).json()
     assert [row["index"] for row in body["unmatched_courses"]] == [0]
     assert _common(body, "sub_major_required")["completed_count"] == 0
+
+
+# ---------------------------------------------------------------- 수강 예정 과목 시뮬레이션
+
+
+def test_include_planned_counts_planned_courses_and_warns(client):
+    courses = [_course(AI_COURSES[0]), _course(AI_COURSES[1], grade=None)]
+    current = client.post("/evaluate", json=_request("general", courses)).json()
+    assert current["planned_included"] is False
+    assert _common(current, "sub_major_required")["completed_count"] == 1
+    assert [row["index"] for row in current["excluded_courses"]] == [1]
+    assert evaluation.PLANNED_WARNING not in current["warnings"]
+
+    body = client.post("/evaluate", json=_request("general", courses, include_planned=True)).json()
+    assert body["planned_included"] is True
+    assert _common(body, "sub_major_required")["completed_count"] == 2
+    assert body["program_results"][0]["total"]["earned"] == 6
+    assert body["excluded_courses"] == []
+    assert body["warnings"][0] == evaluation.PLANNED_WARNING
+
+
+def _scope(program, **overrides):
+    return {"admission_year": YEAR, "program": program, "sub_major": "ai", **overrides}
+
+
+def test_courses_lists_scope_catalog_sorted_by_name(client):
+    response = client.get("/courses", params=_scope("general"))
+    assert response.status_code == 200
+    body = response.json()
+    names = [row["name"] for row in body]
+    assert names == [*AI_COURSES, "가상모호", "가상일반모호", "가상일반모호"]
+    numbered = next(row for row in body if row["name"] == AI_COURSES[2])
+    assert numbered == {"name": AI_COURSES[2], "course_numbers": ["Z901"], "credits": 3}
+    assert all(set(row) == {"name", "course_numbers", "credits"} for row in body)
+
+
+def test_courses_for_engineering_include_both_scopes(client):
+    body = client.get("/courses", params=_scope("engineering")).json()
+    names = [row["name"] for row in body]
+    assert names == sorted(names)
+    # 공학 범위 과목(공학전용·대체 관계 옛 과목)과 일반 범위 과목을 과목 id 기준으로 합친다.
+    assert {"가상공학전용", "가상옛과목"} <= set(names)
+    assert names.count("가상모호") == 2  # 범위마다 다른 과목
+    assert names.count("가상일반모호") == 3
+
+
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        ({"admission_year": 1901}, "UNSUPPORTED_ADMISSION_YEAR"),
+        ({"sub_major": "software"}, "UNSUPPORTED_SCOPE"),
+    ],
+)
+def test_courses_unsupported_scope_is_400(client, overrides, code):
+    response = client.get("/courses", params=_scope("general", **overrides))
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == code
+
+
+def test_courses_invalid_query_is_422(client):
+    assert client.get("/courses", params=_scope("invalid")).status_code == 422
