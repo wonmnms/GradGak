@@ -2,6 +2,96 @@
 
 광운대학교 학생의 입학년도, 학과, 이수과목 등의 정보를 바탕으로 졸업요건 충족 여부를 분석하고, 부족한 요건과 향후 수강계획을 확인할 수 있는 웹 서비스이다.
 
+## 빠른 실행 (시연·채점용)
+
+배포하지 않고 로컬에서 실행한다. 아래 순서대로 하면 가상 성적 파일로 업로드부터 결과 화면까지 확인할 수 있다.
+
+### 준비물
+
+- Git
+- Docker Desktop (실행해 둔 상태)
+- Node.js 22.13 이상 (24 LTS 권장)
+- 비어 있는 포트 5173(화면), 8000(서버), 5432(DB)
+
+### 1. 서버와 DB 실행
+
+터미널(PowerShell 또는 bash)에서 한 줄씩 실행한다. 처음에는 이미지를 받느라 몇 분 걸린다.
+
+```bash
+git clone https://github.com/wonmnms/GradGak.git
+cd GradGak
+cp .env.example .env
+docker compose up -d --build
+docker compose exec backend alembic upgrade head
+```
+
+마지막 명령이 DB 테이블을 만든다. 이어서 2024학번 졸업요건 데이터를 넣는다. 여섯 줄을 순서대로 실행한다.
+
+```bash
+docker compose exec backend python -m app.seed_official_credits
+docker compose exec backend python -m app.seed_official_ai_group
+docker compose exec backend python -m app.seed_official_common
+docker compose exec backend python -m app.seed_official_engineering
+docker compose exec backend python -m app.seed_official_course_numbers
+docker compose exec backend python -m app.seed_official_category_courses
+```
+
+확인: 브라우저에서 http://localhost:8000/health/db 를 열어 `{"status": "ok", "db": "connected"}`가 보이면 된다.
+
+### 2. 화면 실행
+
+새 터미널을 열어 `GradGak` 폴더에서 실행한다. `VITE_API_MODE=http`가 없으면 서버 없이 가상 응답만 보여주는 모드로 뜨므로 꼭 넣는다.
+
+PowerShell:
+
+```powershell
+cd frontend
+npm ci
+$env:VITE_API_MODE="http"; npm run dev
+```
+
+bash:
+
+```bash
+cd frontend
+npm ci
+VITE_API_MODE=http npm run dev
+```
+
+http://localhost:5173 을 연다.
+
+### 3. 가상 성적 파일로 확인
+
+[`samples/`](samples/README.md) 폴더의 파일은 모두 지어낸 가상 학생의 KLAS 성적조회 파일이다.
+
+1. 업로드 화면에서 아래 표의 파일을 고르고 "이수내역 분석하기"를 누른다.
+2. 검수 화면에서 입학년도 2024학번, 프로그램 공학을 확인하고 세부전공·졸업논문·TOPCIT을 표대로 고른 뒤 "졸업요건 판정하기"를 누른다.
+3. 결과 화면에서 남은 요건의 "+ 수강 예정에 추가"를 누르면 수강 후 예상 결과가 함께 나온다.
+
+| 파일 | 세부전공 | 졸업논문 · TOPCIT | 볼 수 있는 것 |
+| --- | --- | --- | --- |
+| `sample_year3_done_software.mhtml` | 소프트웨어 | 받지 않음 · 응시함 | 재학생 화면: 남은 학점·요건, 학기 진행도, 들을 수 있는 과목 |
+| `sample_year4_sem1_ai.mhtml` | 인공지능 | 받음 · 응시함 | 수강 중인 과목까지 들으면 미충족에서 충족으로 바뀌는 비교 |
+| `sample_met_engineering_software.mhtml` | 소프트웨어 | 받음 · 응시함 | 졸업요건 충족 화면 |
+| `sample_year3_retake_f.mhtml` | 소프트웨어 | 받음 · 응시함 | 재수강·F·P 성적 처리 |
+
+나머지 파일과 파일별 기대 결과는 [samples/README.md](samples/README.md)에 있다.
+
+### 4. 종료
+
+화면은 터미널에서 Ctrl+C로 끈다. 서버와 DB는 `GradGak` 폴더에서 아래 명령으로 끈다. DB 데이터까지 지우려면 `-v`를 붙인다.
+
+```bash
+docker compose down
+```
+
+### 잘 안 될 때
+
+- **업로드나 판정에서 오류가 난다**: http://localhost:8000/health/db 가 열리는지 확인한다. 안 열리면 `docker compose ps`로 컨테이너 상태를 본다.
+- **화면이 5173이 아닌 다른 포트로 뜬다**: 5173을 다른 프로그램이 쓰고 있는 것이다. 서버가 http://localhost:5173 에서 온 요청만 받으므로, 그 프로그램을 끄고 다시 실행한다.
+- **판정이 되지 않거나 결과가 이상하다**: 1번의 데이터 입력 여섯 줄이 빠졌거나 실패했을 수 있다. 순서대로 다시 실행한다(다시 실행해도 기존 데이터를 재사용한다).
+- **업로드 화면 아래에 가상 응답(mock) 모드 안내가 보인다**: 화면을 `VITE_API_MODE=http` 없이 실행한 것이다. 끄고 2번대로 다시 실행한다.
+
 ## 프로젝트 목적
 
 광운대학교의 졸업요건은 입학년도와 학과 등에 따라 달라질 수 있으며, 학생이 자신의 이수내역을 직접 확인하고 졸업 가능 여부를 판단하기에는 여러 학사 규정을 확인해야 하는 어려움이 있다.
@@ -22,6 +112,8 @@
 - 졸업요건 충족 여부 분석 (공학·일반 프로그램, 세부전공필수, 졸업논문, TOPCIT)
 - 부족한 학점 및 요건 표시, 필수 미이수 과목 안내
 - 수강 예정 과목 시뮬레이션 (최소 버전): 수강 예정 과목을 추가하면 현재 상태와 수강 후 예상 결과를 비교
+- 미충족 영역에서 들을 수 있는 과목 안내와 수강 예정에 바로 추가 (개설 학기·선수과목은 확인하지 않음)
+- 재학생용 학기 진행도: 이수 학기, 평균 속도, 남은 학기에 필요한 학점 (정규 8학기·학기당 최대 19학점 기준 참고값)
 
 ### 향후 기능
 
@@ -106,7 +198,7 @@ npm run dev
 ```
 
 http://localhost:5173 에서 확인한다. 기본 경로는 /upload이며 /review, /results로 연결된다.
-기본값은 가상 응답(mock) 모드이며, 실제 서버에 연결하려면 아래 "전체 흐름 실행"을 따른다.
+기본값은 가상 응답(mock) 모드이며, 실제 서버에 연결하려면 위 [빠른 실행](#빠른-실행-시연채점용)을 따른다.
 입력 상태는 메모리에만 보관되어 화면 이동 시 유지되고 새로고침 시 초기화된다.
 
 검증: `npm run lint`, `npm run build`, `npm run format:check`.
@@ -136,33 +228,7 @@ http://localhost:5173 에서 확인한다. 기본 경로는 /upload이며 /revie
 
 ### 전체 흐름 실행
 
-실제 백엔드·DB와 프론트를 연결해 업로드부터 시뮬레이션까지 확인하는 순서다. 저장소 루트에서:
-
-1. 백엔드·DB 실행과 테이블 생성 (`.env`는 위 "백엔드 + DB" 1번 절차로 준비)
-
-   ```bash
-   docker compose up -d --build
-   docker compose exec backend alembic upgrade head
-   ```
-
-2. 검증된 2024학번 졸업요건 데이터 입력 (명령별 설명은 [DB 개발 가이드](docs/db-setup.md#검증된-초기-데이터-입력-및-조회))
-
-   ```bash
-   docker compose exec backend python -m app.seed_official_credits
-   docker compose exec backend python -m app.seed_official_ai_group
-   docker compose exec backend python -m app.seed_official_common
-   docker compose exec backend python -m app.seed_official_engineering
-   docker compose exec backend python -m app.seed_official_course_numbers
-   docker compose exec backend python -m app.seed_official_category_courses
-   ```
-
-3. 프론트를 실제 서버 모드로 실행: `frontend/.env.example`을 `frontend/.env`로 복사해 `VITE_API_MODE=http`로 바꾼 뒤 `cd frontend && npm ci && npm run dev`
-
-4. 수동 확인 (http://localhost:5173)
-   1. KLAS 성적조회 페이지를 "웹페이지, 단일 파일(.mhtml)"로 저장한 파일(권장) 또는 이수내역 PDF 업로드. 개인 자료 없이 확인하려면 [`samples/`](samples/README.md)의 가상 mhtml을 쓴다(성적이 빈 수강 중 과목은 수강 예정으로 시뮬레이션된다)
-   2. 검수 화면에서 과목 확인, 입학년도·프로그램·세부전공·졸업논문·TOPCIT 선택 후 판정 → 결과 화면
-   3. 검수 화면으로 돌아가 "수강 예정 과목 추가"로 과목을 고르고(자동완성) 이수구분을 정한 뒤 다시 판정
-   4. 결과 화면 위쪽에서 현재 상태와 수강 후 예상 결과 비교, 아래 상세 결과는 버튼으로 전환
+실제 백엔드·DB와 프론트를 연결해 업로드부터 시뮬레이션까지 확인하는 순서는 위 [빠른 실행](#빠른-실행-시연채점용)을 따른다. 명령별 설명은 [DB 개발 가이드](docs/db-setup.md#검증된-초기-데이터-입력-및-조회)에 있다. 프론트는 `frontend/.env.example`을 `frontend/.env`로 복사해 `VITE_API_MODE=http`로 바꿔 두어도 된다.
 
 ### 백엔드 테스트·린트
 
