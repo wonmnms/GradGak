@@ -1,0 +1,41 @@
+# Render Blueprint: 졸업각 배포 구성(백엔드 Docker 웹 서비스 + 프론트 정적 사이트). DB는 Neon을 쓴다.
+# 비밀값(sync: false)은 저장소에 넣지 않고 Blueprint 생성 시 Render 대시보드에서 입력한다.
+# 배포 절차는 README "배포" 절 참고.
+services:
+  - type: web
+    name: gradgak-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      # Neon 연결 문자열(postgresql://...?sslmode=require). 비밀값
+      - key: DATABASE_URL
+        sync: false
+      # 배포된 프론트 주소(https://...onrender.com). 끝에 / 없이
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: web
+    name: gradgak
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    routes:
+      # React Router(BrowserRouter) 새로고침 대응: 모든 경로를 index.html로
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_MODE
+        value: http
+      # 배포된 백엔드 주소(https://...onrender.com). 끝에 / 없이
+      - key: VITE_API_BASE_URL
+        sync: false

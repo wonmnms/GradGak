@@ -14,8 +14,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY pyproject.toml alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY scripts ./scripts
 COPY tests ./tests
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# 배포(Render 등) 기본 실행: DB 마이그레이션·공식 시드 적용 후 서버 시작. 포트는 PORT 환경변수(없으면 8000).
+# 로컬 docker-compose는 compose 파일의 command로 --reload 개발 서버를 따로 띄운다.
+CMD ["sh", "-c", "python -m scripts.prepare_db && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips '*'"]
