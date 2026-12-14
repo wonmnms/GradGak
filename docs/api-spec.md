@@ -5,6 +5,7 @@
 ## 공통
 
 - Base URL (로컬): `http://localhost:8000`
+- Base URL (배포): `https://gradgak-api.onrender.com` — 배포 구성은 [README 배포](../README.md#배포-render--neon) 참고
 - 로그인 없음. 서버는 사용자 이수내역을 저장하지 않는다 — 업로드한 PDF와 요청 데이터는 응답 후 폐기
 - 요청/응답 본문은 JSON (`/transcripts/parse` 요청만 `multipart/form-data`)
 - 필드명은 `snake_case`

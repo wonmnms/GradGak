@@ -2,9 +2,11 @@
 
 광운대학교 학생의 입학년도, 학과, 이수과목 등의 정보를 바탕으로 졸업요건 충족 여부를 분석하고, 부족한 요건과 향후 수강계획을 확인할 수 있는 웹 서비스이다.
 
+**배포 주소: https://gradgak.onrender.com** (무료 서버라 한동안 접속이 없었으면 첫 분석 요청이 약 1분 걸린다. 배포 구성은 아래 [배포](#배포-render--neon) 절 참고)
+
 ## 빠른 실행 (시연·채점용)
 
-배포하지 않고 로컬에서 실행한다. 아래 순서대로 하면 가상 성적 파일로 업로드부터 결과 화면까지 확인할 수 있다.
+배포된 사이트 대신 로컬에서 직접 실행하는 방법이다. 아래 순서대로 하면 가상 성적 파일로 업로드부터 결과 화면까지 확인할 수 있다.
 
 ### 준비물
 
@@ -171,13 +173,17 @@ docker compose down
 
 ### Data Processing
 
-- httpx / BeautifulSoup (HTML 수집)
-- pdfplumber / PyMuPDF (PDF 수집)
-- Playwright (로그인이 필요한 경우에만 조건부 사용)
+- pdfplumber (KLAS 이수내역 PDF 파싱)
+- Python 표준 라이브러리 `email`·`html.parser` (KLAS 성적조회 mhtml 파싱)
 
 ### Test
 
-- pytest (백엔드 판정 로직)
+- pytest (백엔드 파서·매칭·판정 로직)
+- Node.js 내장 테스트 러너 `node --test` (프론트 API 연동·업로드·화면 흐름·결과·학기 진행도)
+
+### 배포
+
+- Render (프론트 정적 사이트, 백엔드 Docker 웹 서비스), Neon (PostgreSQL)
 
 ### 최적화
 
@@ -189,13 +195,19 @@ docker compose down
 project-root/
 ├── README.md
 ├── CONTRIBUTING.md
+├── docker-compose.yml   # 로컬 백엔드·DB 실행
+├── render.yaml          # 배포 설정 (Render)
 ├── docs/
-│   ├── project-plan.md
-│   ├── requirements.md
-│   └── api-spec.md
-├── frontend/
-├── backend/
-└── ...
+│   ├── project-plan.md       # 배경·목표·Phase 로드맵
+│   ├── requirements.md       # 상세 기능/데이터 요구사항
+│   ├── api-spec.md           # API 요청/응답 형식
+│   ├── db-schema.md          # DB 스키마
+│   ├── db-setup.md           # DB 개발 가이드(마이그레이션·시드)
+│   ├── data-verification.md  # 졸업요건 데이터 원본 대조 기록
+│   └── course-matching.md    # 과목 매칭 안내
+├── frontend/            # React + Vite
+├── backend/             # FastAPI, Alembic, 시드·테스트
+└── samples/             # 가상 학생 성적 파일(데모용)
 ```
 
 ## 팀원

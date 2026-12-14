@@ -39,9 +39,9 @@ Node.js 24 LTS 권장, 최소 22.13.0. 이 폴더에서 npm ci 후 npm run dev. 
 
 ## 다음 작업
 
-- 수강계획 시뮬레이션은 Phase 2 별도 작업이다.
+- 수강계획 시뮬레이션은 최소 버전(수강 예정 과목 추가 후 예상 결과 비교)이 구현됐다. 범위는 [requirements.md 1.5](../docs/requirements.md#15-수강계획-시뮬레이션-phase-2) 참고.
 
-실서비스 배포 시 BrowserRouter 경로에 대해 index.html로 fallback하는 서버 설정이 필요하다.
+배포(Render 정적 사이트)에서는 BrowserRouter 경로를 index.html로 돌려주는 rewrite를 [`render.yaml`](../render.yaml)에 설정했다.
 
 ## 결과 화면 (#25) 후속 구현
 
