@@ -6,6 +6,8 @@ services:
     name: gradgak-api
     runtime: docker
     plan: free
+    # 한국 사용자와 가까운 리전. Neon DB도 같은 싱가포르(AWS ap-southeast-1)로 맞춘다
+    region: singapore
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
